@@ -1,6 +1,6 @@
 # HANDOVER — AmpliLab
 
-Last updated: 2026-11-27. Written by the agent that built the first pieces inside the FT demo-site repo (`FChuvilkin/fedor-test`) and moved them here.
+Last updated: 2026-11-30. Written by the agent that built the first pieces inside the FT demo-site repo (`FChuvilkin/fedor-test`) and moved them here.
 
 ## Goal
 An "implementation lab": identical pages, each wired to Amplitude differently, each streaming into its own Amplitude project, published on GitHub Pages so external people can open them. Pages are for debugging: they show exactly how Amplitude is implemented on them, plus live SDK state and a log.
@@ -33,6 +33,12 @@ An "implementation lab": identical pages, each wired to Amplitude differently, e
 - Event names changed from the first version: `Lab Page Viewed` now has `page: 'home' | 'second'` (was `unified_lab`); new lab events `Lab Simple Event`, `Lab Nested Event`, `Signed In`, `Signed Out`, `Signup Form Submitted`, `revenue_amount`, `$identify`.
 - Verified locally in headless Chrome: all self-checks green, every lab event counted on the wire, device/session carry to page 2, sign out resets device_id. Session Replay uploads (made from a Web Worker) are captured too: `shared/lab-early.js` wraps `Worker` and reports worker fetch/XHR over a BroadcastChannel (module workers not covered).
 - To add a variant: copy `unified-sdk/index.html` + `page-2.html`, replace the block between the "Amplitude wiring" comments, write `adapter.js`, add the registry entry.
+
+## Product focus + wire explanations (built 2026-11-30)
+- **Product focus:** products under "Products implemented" that have an entry in `PRODUCTS` (top of `shared/lab.js`) render as toggle buttons (`#product-<key>`). Clicking one turns it sage green, shows a "Highlighting: … ✕" chip in the sticky header, and highlights everything on the page that matches that product's regex: version labels, 02 state rows and self-checks, 03 wire lines (URL or event name) and their explanations, 04 `<head>`, injected scripts, sources, remote config and caveats (matching collapsed blocks open automatically). Mechanism: `markup()` wraps matches in `<mark class="hl" data-p="key">`, containers get `data-p`; a `<style id="focus-style">` built for the focused key does the styling, so re-rendered content is highlighted automatically. Only **Guides & Surveys** (`gs`) is defined so far; adding a product = one `PRODUCTS` entry.
+- Guides & Surveys footprint (observed live): runtime script `cdn.amplitude.com/engagement-browser/prod/split/…` (unversioned, injected by the plugin), `window.engagement`, requests to `gs.amplitude.com/sdk/v1/{config,resource_center,decide,state}`, event `[Guides-Surveys] Engagement Booted` sent via the SDK's `track()`. `unified-sdk/adapter.js` adds a "Guides & Surveys" status row (`engagement._analytics.hasBooted` + `engagement.gs.list().length`; currently 0 guides published) and a caveat.
+- **Wire "What it does" column:** every wire line has a plain-English explanation on the right (`explain()` in `shared/lab.js`, rules by host + path; unknown requests say "no explanation yet"). Max 2 lines (CSS line-clamp; full text on hover), so keep explanations short. The column collapses to a thin strip via `#wl-toggle`; collapsed rows are single-line with ellipsis. State is stored in localStorage `amplilab.wireWhyCollapsed`. The column band is painted on the `.log` box (`background-attachment: local`), so it always reaches the bottom.
+- Colours: green (sage) is reserved for product highlights; inline code chips use the neutral `--chip` grey.
 
 ## Next steps, in order
 1. **Finish verifying the publish** in the Amplitude UI: check that a replay plays; create a Web Experiment targeting `https://fchuvilkin.github.io/amplilab/unified-sdk/` (e.g. edit `#btn-track-event` text) and confirm `$exposure` arrives in the Wire log.

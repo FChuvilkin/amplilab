@@ -35,12 +35,60 @@
   function eventsOf(entry) { var r = entry.request; return r && typeof r === 'object' && Array.isArray(r.events) ? r.events.filter(function (ev) { return ev && typeof ev === 'object' && ev.event_type; }) : []; } // analytics events only (Session Replay uploads carry raw replay chunks)
   function pathOf(url) { try { var u = new URL(url); return u.host + u.pathname; } catch (e) { return url; } }
 
+  // ---------- product focus ----------
+  // Clicking a product under "Products implemented" highlights everything on the page that belongs to it:
+  // matching text gets <mark data-p="key">, and the row/line/block around it gets data-p="key".
+  // A product listed here becomes a clickable button; one that isn't stays a plain badge.
+  // `re` must be global (g) and should match only text that is specific to that product.
+  var PRODUCTS = {
+    'Guides & Surveys': {
+      key: 'gs',
+      re: /gs\.amplitude\.com[^\s"'<>]*|cdn\.amplitude\.com\/engagement-browser[^\s"'<>]*|\[Guides-Surveys\][^"\],\n]*|window\.engagement|engagement-browser|Guides\s*(?:&|and)\s*Surveys/gi
+    }
+  };
+  function productKeys() { return Object.keys(PRODUCTS).map(function (n) { return PRODUCTS[n].key; }); }
+  // Space-separated product keys whose pattern occurs in text ('' if none). Used as a data-p value.
+  function productsIn(text) {
+    text = String(text == null ? '' : text);
+    return Object.keys(PRODUCTS).filter(function (n) { var re = PRODUCTS[n].re; re.lastIndex = 0; return re.test(text); })
+      .map(function (n) { return PRODUCTS[n].key; }).join(' ');
+  }
+  function pAttr(text) { var p = productsIn(text); return p ? ' data-p="' + p + '"' : ''; }
+  // Escaped HTML of text, with every product match wrapped in <mark class="hl" data-p="key">.
+  function markup(text) {
+    text = String(text == null ? '' : text);
+    var hits = [];
+    Object.keys(PRODUCTS).forEach(function (n) {
+      var re = PRODUCTS[n].re, m; re.lastIndex = 0;
+      while ((m = re.exec(text))) { if (!m[0]) { re.lastIndex++; continue; } hits.push({ s: m.index, e: m.index + m[0].length, k: PRODUCTS[n].key }); }
+    });
+    hits.sort(function (a, b) { return a.s - b.s; });
+    var out = '', at = 0;
+    hits.forEach(function (h) {
+      if (h.s < at) return; // overlaps an earlier match
+      out += esc(text.slice(at, h.s)) + '<mark class="hl" data-p="' + h.k + '">' + esc(text.slice(h.s, h.e)) + '</mark>';
+      at = h.e;
+    });
+    return out + esc(text.slice(at));
+  }
+  // Puts text into a <pre> with product marks, and tags its enclosing <details> with the products found.
+  function fillPre(pre, text) {
+    pre.innerHTML = markup(text);
+    var d = pre.closest('details'), p = productsIn(text);
+    if (d) { if (p) d.setAttribute('data-p', p); else d.removeAttribute('data-p'); }
+  }
+
   // ---------- render ----------
   var others = registry.filter(function (v) { return v.status === 'live'; });
   var switcher = '<select id="variant-switcher" aria-label="Switch variant">' + others.map(function (v) {
     return '<option value="' + esc(v.slug) + '"' + (v.slug === info.slug ? ' selected' : '') + '>' + esc(v.title) + '</option>';
   }).join('') + '</select>';
-  var versions = Object.keys(info.versions || {}).map(function (k) { return '<span class="ver">' + esc(k) + ' <b>' + esc(info.versions[k]) + '</b></span>'; }).join('');
+  var versions = Object.keys(info.versions || {}).map(function (k) { return '<span class="ver"' + pAttr(k) + '>' + esc(k) + ' <b>' + esc(info.versions[k]) + '</b></span>'; }).join('');
+  function productBadge(p) {
+    var def = PRODUCTS[p];
+    if (!def) return '<span class="badge">' + esc(p) + '</span>';
+    return '<button type="button" class="badge badge-btn" id="product-' + def.key + '" data-product="' + def.key + '" aria-pressed="false" title="Highlight everything on this page that relates to ' + esc(p) + '">' + esc(p) + '</button>';
+  }
 
   function metaRow(label, value) { return '<div class="meta-row"><dt>' + label + '</dt><dd>' + value + '</dd></div>'; }
 
@@ -53,6 +101,7 @@
           '<span class="strip-name">AmpliLab</span>' +
         '</a>' +
         '<span class="strip-spacer"></span>' +
+        '<button type="button" class="focus-chip" id="focus-chip" hidden title="Stop highlighting"></button>' +
         switcher +
         (REPO && info.slug ? '<a id="source-link" class="strip-link" href="' + esc(REPO + '/tree/master/' + info.slug) + '" target="_blank" rel="noopener">Source ↗</a>' : '') +
       '</div>' +
@@ -62,7 +111,7 @@
     '<section class="meta" id="meta">' +
       '<dl>' +
         metaRow('Implementation', '<span class="meta-title" id="variant-title">' + esc(info.title || 'No adapter loaded') + '</span>') +
-        metaRow('Products implemented', '<span id="variant-products">' + ((info.products || []).map(function (p) { return '<span class="badge">' + esc(p) + '</span>'; }).join('') || '–') + '</span>') +
+        metaRow('Products implemented', '<span id="variant-products">' + ((info.products || []).map(productBadge).join('') || '–') + '</span>') +
         (versions ? metaRow('Versions', '<span class="versions" id="variant-versions">' + versions + '</span>') : '') +
       '</dl>' +
     '</section>';
@@ -76,12 +125,12 @@
       sectionHead('04', 'How this page is wired') +
       '<details open id="wiring-head"><summary>&lt;head&gt; as served</summary><pre id="head-source">loading…</pre></details>' +
       '<details id="wiring-runtime"><summary>Scripts in the page right now (incl. ones the SDKs injected)</summary><pre id="runtime-scripts"></pre></details>' +
-      '<details id="wiring-init"><summary>Init options</summary><pre id="init-options">' + esc(pretty(info.initOptions || '(none)')) + '</pre></details>' +
+      '<details id="wiring-init"' + pAttr(pretty(info.initOptions || '')) + '><summary>Init options</summary><pre id="init-options">' + markup(pretty(info.initOptions || '(none)')) + '</pre></details>' +
       (info.sources || []).map(function (f, i) {
         return '<details id="wiring-source-' + i + '" data-src="' + esc(f) + '"><summary>Source: ' + esc(info.slug + '/' + f) + '</summary><pre>loading…</pre></details>';
       }).join('') +
       (info.remoteConfigUrl ? '<details id="wiring-remote"><summary>Remote config (fetched live)</summary><div class="small"><code>' + esc(info.remoteConfigUrl) + '</code></div><pre id="remote-config">loading…</pre></details>' : '') +
-      ((info.caveats || []).length ? '<details open id="wiring-caveats"><summary>Caveats</summary><ul>' + info.caveats.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul></details>' : '') +
+      ((info.caveats || []).length ? '<details open id="wiring-caveats"' + pAttr(info.caveats.join('\n')) + '><summary>Caveats</summary><ul>' + info.caveats.map(function (c) { return '<li' + pAttr(c) + '>' + markup(c) + '</li>'; }).join('') + '</ul></details>' : '') +
     '</section>';
 
   // Actions: one card per action. Add new actions as more .action cards in #actions-grid.
@@ -121,7 +170,7 @@
         '<button class="btn btn-small btn-secondary" id="log-clear">Clear view</button>' +
         '<button class="btn btn-small btn-secondary" id="log-export">Export JSON</button>') +
       '<div class="log-cols">' +
-        '<div><h3>Wire <span class="small muted">requests to *.amplitude.com, decoded</span></h3><div id="log-wire" class="log"></div>' +
+        '<div><h3>Wire <span class="small muted">requests to *.amplitude.com, decoded, with what each one does</span></h3><div id="log-wire" class="log"></div>' +
         '</div>' +
       '</div>' +
     '</section>';
@@ -134,26 +183,80 @@
   var hiddenBefore = 0; // "Clear view" hides entries up to this time
   var openWire = {};
 
+  // Plain-English explanation of one wire entry, shown in the "What it does" column next to it.
+  // Keep each one short: the column shows at most 2 lines (longer text is cut with … and shown in full on hover).
+  // Matched on host + path; add a rule here when a new kind of request shows up in the log.
+  function explain(e) {
+    var u; try { u = new URL(e.url); } catch (x) { u = { host: '', pathname: e.url, searchParams: { get: function () { return null; } } }; }
+    var h = u.host, path = u.pathname, evs = eventsOf(e), why;
+    if (/^api2?\.(eu\.)?amplitude\.com$/.test(h) && /\/(2\/httpapi|batch)$/.test(path)) {
+      var n = evs.length, names = evs.map(function (ev) { return ev.event_type; });
+      var gs = names.filter(function (x) { return /^\[Guides-Surveys\]/.test(x); }).length;
+      why = 'Analytics: uploads ' + n + ' event' + (n === 1 ? '' : 's') + '.' +
+        (names.indexOf('$identify') !== -1 ? ' $identify sets user properties.' : '') +
+        (names.indexOf('session_start') !== -1 ? ' session_start opens a session.' : '') +
+        (gs ? ' Guides & Surveys events ride along with yours.' : '');
+    }
+    else if (/^sr-client-cfg\./.test(h)) why = 'Remote config: settings from Amplitude that can override init options. Each SDK part fetches it.';
+    else if (/^api-sr\./.test(h)) why = 'Session Replay: uploads the next chunk of the recording, from a background worker.';
+    else if (/^gs\./.test(h) && /\/config$/.test(path)) why = 'Guides & Surveys: loads the project setup (themes, languages, behaviour).';
+    else if (/^gs\./.test(h) && /\/resource_center$/.test(path)) why = 'Guides & Surveys: loads the Resource Center (in-app help widget), if set up.';
+    else if (/^gs\./.test(h) && /\/decide$/.test(path)) why = 'Guides & Surveys: asks which guides or surveys this user qualifies for right now.';
+    else if (/^gs\./.test(h) && /\/state$/.test(path)) why = 'Guides & Surveys: loads what this user already saw or dismissed, so nothing repeats.';
+    else if (/^gs\./.test(h)) why = 'Guides & Surveys: API call (' + path + ').';
+    else if (/^api\.lab\./.test(h) && /\/vardata$/.test(path)) why = 'Feature Experiment: asks which variant of each flag this user gets.';
+    else if (/^flag\.lab\./.test(h)) why = 'Experiment: downloads flag definitions so variants are decided in the browser.';
+    else if (/^diagnostics\./.test(h)) why = 'SDK diagnostics: sampled health data about the SDK itself, not your analytics.';
+    else if (/^cdn\./.test(h)) why = 'Downloads an Amplitude script or asset from the CDN.';
+    else why = 'Request to Amplitude (no explanation yet for ' + h + path + ').';
+    if (e.status === 0) why += ' Failed: no response.';
+    else if (e.status >= 400) why += ' Failed with HTTP ' + e.status + '.';
+    return why;
+  }
+
+  // Request/response bodies are only marked up when they are small enough to scan cheaply (Session Replay chunks are not).
+  function bodyHtml(v) { var t = pretty(v); return t.length > 200000 ? esc(t) : markup(t); }
+
+  // "What it does" column: open by default; collapsing it is remembered across reloads and variants.
+  var whyCollapsed = false;
+  try { whyCollapsed = localStorage.getItem('amplilab.wireWhyCollapsed') === '1'; } catch (x) {}
+  $('log-wire').classList.toggle('wl-collapsed', whyCollapsed);
+  $('log-wire').addEventListener('click', function (ev) {
+    if (!ev.target.closest || !ev.target.closest('#wl-toggle')) return;
+    whyCollapsed = !whyCollapsed;
+    try { localStorage.setItem('amplilab.wireWhyCollapsed', whyCollapsed ? '1' : '0'); } catch (x) {}
+    $('log-wire').classList.toggle('wl-collapsed', whyCollapsed);
+    renderWire();
+    $('wl-toggle').focus();
+  });
+
   function showWorkers() { var c = $('log-show-workers'); return !c || c.checked; }
 
   function renderWire() {
     var list = early.entries().filter(function (e) { return e.status !== null && e.t >= hiddenBefore && (showWorkers() || !/\(worker\)/.test(e.transport)); });
     var box = $('log-wire');
     var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 24; // oldest at top, newest at bottom: follow new entries only if already at the bottom
-    box.innerHTML = list.map(function (e) {
+    var rows = list.map(function (e) {
       var names = eventsOf(e).map(function (ev) { return ev.event_type; });
       var cls = e.ok ? 'ok' : (e.status === 0 || e.status >= 400 ? 'bad' : '');
-      return '<details class="log-line" data-seq="' + e.seq + '"' + (openWire[e.seq] ? ' open' : '') + '><summary>' +
-        '<span class="muted">' + time(e.t) + '</span> <b>' + esc(e.method) + '</b> ' + esc(pathOf(e.url)) +
+      // A line belongs to a product if its URL or one of its event names does (not the whole payload: one upload batches every product's events).
+      var why = explain(e);
+      return '<details class="log-line" data-seq="' + e.seq + '"' + pAttr(e.url + '\n' + names.join('\n')) + (openWire[e.seq] ? ' open' : '') + '><summary>' +
+        '<span class="wl-req"><span class="muted">' + time(e.t) + '</span> <b>' + esc(e.method) + '</b> ' + markup(pathOf(e.url)) +
         ' <span class="' + cls + '">' + (e.status || 'ERR') + '</span>' +
         (e.transport !== 'fetch' ? ' <span class="muted">' + esc(e.transport) + '</span>' : '') +
-        (names.length ? ' <span class="evs">[' + esc(names.join(', ')) + ']</span>' : '') +
-        '</summary>' +
-        '<div class="small muted">' + esc(e.url) + '</div>' +
-        (e.request != null && e.request !== '' ? '<div class="small">request' + (e.requestEncoding === 'gzip' ? ' (gzip, decoded)' : '') + '</div><pre>' + esc(pretty(e.request)) + '</pre>' : '') +
-        '<div class="small">response</div><pre>' + esc(pretty(e.response)) + '</pre>' +
-        '</details>';
+        (names.length ? ' <span class="evs">[' + markup(names.join(', ')) + ']</span>' : '') + '</span>' +
+        '<span class="wl-why" title="' + esc(why) + '"><span class="wl-why-text">' + markup(why) + '</span></span>' +
+        '</summary><div class="wl-body">' +
+        '<div class="small muted">' + markup(e.url) + '</div>' +
+        (e.request != null && e.request !== '' ? '<div class="small">request' + (e.requestEncoding === 'gzip' ? ' (gzip, decoded)' : '') + '</div><pre>' + bodyHtml(e.request) + '</pre>' : '') +
+        '<div class="small">response</div><pre>' + bodyHtml(e.response) + '</pre>' +
+        '</div></details>';
     }).join('');
+    box.innerHTML = '<div class="wl-head"><span class="wl-req">Request</span>' +
+      '<span class="wl-why">' +
+      '<button type="button" class="wl-toggle" id="wl-toggle" aria-controls="log-wire" aria-expanded="' + !whyCollapsed + '" title="' + (whyCollapsed ? 'Show what each request does' : 'Hide the explanations') + '">' + (whyCollapsed ? '‹' : '›') + '</button>' +
+      '<span class="wl-why-label">What it does</span></span></div>' + (rows || '<div class="wl-empty">No requests yet.</div>');
     if (atBottom) box.scrollTop = box.scrollHeight;
   }
   $('log-show-workers').addEventListener('change', renderWire);
@@ -176,7 +279,8 @@
       { label: 'user_id', value: ids.userId || '(none)', id: 'd-user' }
     ].concat(statusRows);
     $('state-list').innerHTML = rows.filter(function (r) { return !r.checkOnly; }).map(function (r) {
-      return '<dt>' + esc(r.label) + '</dt><dd' + (r.id ? ' id="' + r.id + '"' : '') + (r.ok === false ? ' class="bad"' : '') + '>' + esc(r.value) + '</dd>';
+      var p = pAttr(r.label + '\n' + r.value);
+      return '<dt' + p + '>' + markup(r.label) + '</dt><dd' + p + (r.id ? ' id="' + r.id + '"' : '') + (r.ok === false ? ' class="bad"' : '') + '>' + markup(r.value) + '</dd>';
     }).join('');
 
     var entries = early.entries().filter(function (e) { return e.status !== null; });
@@ -193,7 +297,7 @@
       [failed.length === 0, failed.length ? failed.length + ' failed request(s) to Amplitude' : 'No failed requests to Amplitude']
     ];
     statusRows.forEach(function (r) { if (typeof r.ok === 'boolean') checks.push([r.ok, r.label + ': ' + r.value]); });
-    $('checks').innerHTML = checks.map(function (c) { return '<li class="' + (c[0] ? 'ok' : 'bad') + '"><span class="check-mark" aria-hidden="true">' + (c[0] ? '✓' : '✗') + '</span>' + esc(c[1]) + '</li>'; }).join('');
+    $('checks').innerHTML = checks.map(function (c) { return '<li class="' + (c[0] ? 'ok' : 'bad') + '"' + pAttr(c[1]) + '><span class="check-mark" aria-hidden="true">' + (c[0] ? '✓' : '✗') + '</span><span>' + markup(c[1]) + '</span></li>'; }).join('');
   }
 
   function refreshStatus() {
@@ -265,31 +369,71 @@
   fetch(location.href, { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (html) {
     var m = html.match(/<head[^>]*>([\s\S]*?)<\/head>/i);
     servedHead = m ? m[1] : '';
-    $('head-source').textContent = m ? m[1].replace(/^\n+|\s+$/g, '') : '(could not find <head>)';
+    fillPre($('head-source'), m ? m[1].replace(/^\n+|\s+$/g, '') : '(could not find <head>)');
     renderRuntimeScripts();
   }, function (err) { $('head-source').textContent = 'fetch failed: ' + err; });
 
   // [lab] = lab tooling, [page] = written in this page's HTML, [injected] = added at runtime by an SDK.
   function renderRuntimeScripts() {
-    $('runtime-scripts').textContent = Array.prototype.map.call(document.querySelectorAll('script[src]'), function (s) {
+    fillPre($('runtime-scripts'), Array.prototype.map.call(document.querySelectorAll('script[src]'), function (s) {
       var attr = s.getAttribute('src');
       var tag = s.hasAttribute('data-lab') ? '[lab]      ' : servedHead.indexOf('"' + attr + '"') !== -1 ? '[page]     ' : '[injected] ';
       return tag + s.src;
-    }).join('\n');
+    }).join('\n'));
   }
 
   Array.prototype.forEach.call(document.querySelectorAll('details[data-src]'), function (d) {
     fetch(d.getAttribute('data-src'), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : 'HTTP ' + r.status; })
-      .then(function (t) { d.querySelector('pre').textContent = t; }, function (err) { d.querySelector('pre').textContent = 'fetch failed: ' + err; });
+      .then(function (t) { fillPre(d.querySelector('pre'), t); }, function (err) { d.querySelector('pre').textContent = 'fetch failed: ' + err; });
   });
 
   if (info.remoteConfigUrl) {
     // Fetched with the page's original fetch path, so it also shows up in the Wire log (it's an amplitude.com request).
     fetch(info.remoteConfigUrl).then(function (r) { return r.text(); }).then(function (t) {
       try { t = JSON.stringify(JSON.parse(t), null, 2); } catch (e) {}
-      $('remote-config').textContent = t;
+      fillPre($('remote-config'), t);
     }, function (err) { $('remote-config').textContent = 'fetch failed: ' + err; });
   }
+
+  // ---------- product focus ----------
+  // One product at a time. The highlight rules live in a <style> built for the focused key, so content
+  // re-rendered later (log lines, state rows) is highlighted without any extra work.
+  var focusStyle = document.createElement('style');
+  focusStyle.id = 'focus-style';
+  document.head.appendChild(focusStyle);
+  function focusCss(k) {
+    var p = '[data-p~="' + k + '"]';
+    return 'mark.hl' + p + '{background:var(--hl-bg);color:var(--ink);box-shadow:0 0 0 2px var(--hl-bg);border-radius:3px}' +
+      '.log mark.hl' + p + ',pre mark.hl' + p + '{background:var(--hl-strong);color:#fff;box-shadow:0 0 0 2px var(--hl-strong)}' +
+      '.log-line' + p + '>summary>.wl-req{background:var(--hl-dark);box-shadow:inset 3px 0 0 var(--hl-line)}' +
+      '.log-line' + p + '>summary>.wl-why{background:var(--hl-dark-2)}' +
+      '#wiring details' + p + '>summary{color:var(--sage)}' +
+      '#wiring details' + p + '>summary::after{content:"";display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:999px;background:var(--sage);vertical-align:middle}' +
+      '#state dt' + p + ',#state dd' + p + '{background:var(--hl-bg-soft);box-shadow:-6px 0 0 var(--hl-bg-soft),6px 0 0 var(--hl-bg-soft)}' +
+      '.checks li' + p + ',#wiring li' + p + '{background:var(--hl-bg-soft);box-shadow:0 0 0 6px var(--hl-bg-soft);border-radius:4px}' +
+      '.ver' + p + '{background:var(--hl-bg-soft);box-shadow:0 0 0 4px var(--hl-bg-soft);border-radius:4px}';
+  }
+  var focused = null;
+  function setFocus(key) {
+    focused = key && productKeys().indexOf(key) !== -1 && focused !== key ? key : null;
+    focusStyle.textContent = focused ? focusCss(focused) : '';
+    if (focused) document.body.setAttribute('data-focus', focused); else document.body.removeAttribute('data-focus');
+    var name = '';
+    Array.prototype.forEach.call(document.querySelectorAll('.badge-btn'), function (b) {
+      var on = b.getAttribute('data-product') === focused;
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (on) name = b.textContent;
+    });
+    var chip = $('focus-chip');
+    chip.hidden = !focused;
+    chip.textContent = focused ? 'Highlighting: ' + name + ' ✕' : '';
+    // Open the collapsed wiring blocks that contain something of this product, so nothing relevant stays hidden.
+    if (focused) Array.prototype.forEach.call(document.querySelectorAll('#wiring details[data-p~="' + focused + '"]'), function (d) { d.open = true; });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.badge-btn'), function (b) {
+    b.addEventListener('click', function () { setFocus(b.getAttribute('data-product')); });
+  });
+  on('focus-chip', function () { setFocus(null); });
 
   // ---------- boot ----------
   refreshAll();
