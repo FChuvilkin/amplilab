@@ -232,32 +232,60 @@
 
   function showWorkers() { var c = $('log-show-workers'); return !c || c.checked; }
 
+  // Rows are rendered once per entry and then kept as live DOM nodes: new requests are inserted around them, never
+  // re-rendered, so an open request keeps its scroll position (and any text selection) while the log keeps growing.
+  var wireRows = {}; // seq -> { key, node }
+  function wireRow(e) {
+    var key = e.status + '|' + (e.request !== null); // re-render only if the entry itself changed
+    var c = wireRows[e.seq];
+    if (c && c.key === key) return c.node;
+    var names = eventsOf(e).map(function (ev) { return ev.event_type; });
+    var cls = e.ok ? 'ok' : (e.status === 0 || e.status >= 400 ? 'bad' : '');
+    // A line belongs to a product if its URL or one of its event names does (not the whole payload: one upload batches every product's events).
+    var why = explain(e);
+    var tmp = document.createElement('div');
+    tmp.innerHTML = '<details class="log-line" data-seq="' + e.seq + '"' + pAttr(e.url + '\n' + names.join('\n')) + (openWire[e.seq] ? ' open' : '') + '><summary>' +
+      '<span class="wl-req"><span class="muted">' + time(e.t) + '</span> <b>' + esc(e.method) + '</b> ' + markup(pathOf(e.url)) +
+      ' <span class="' + cls + '">' + (e.status || 'ERR') + '</span>' +
+      (e.transport !== 'fetch' ? ' <span class="muted">' + esc(e.transport) + '</span>' : '') +
+      (names.length ? ' <span class="evs">[' + markup(names.join(', ')) + ']</span>' : '') + '</span>' +
+      '<span class="wl-why" title="' + esc(why) + '"><span class="wl-why-text">' + markup(why) + '</span></span>' +
+      '</summary><div class="wl-body">' +
+      '<div class="small muted">' + markup(e.url) + '</div>' +
+      (e.request != null && e.request !== '' ? '<div class="small">request' + (e.requestEncoding === 'gzip' ? ' (gzip, decoded)' : '') + '</div><pre>' + bodyHtml(e.request) + '</pre>' : '') +
+      '<div class="small">response</div><pre>' + bodyHtml(e.response) + '</pre>' +
+      '</div></details>';
+    var node = tmp.firstChild;
+    if (c && c.node.parentNode) c.node.parentNode.replaceChild(node, c.node);
+    wireRows[e.seq] = { key: key, node: node };
+    return node;
+  }
+
+  var wireHead = document.createElement('div');
+  wireHead.className = 'wl-head';
+  var wireEmpty = document.createElement('div');
+  wireEmpty.className = 'wl-empty';
+  wireEmpty.textContent = 'No requests yet.';
+
   function renderWire() {
     var list = early.entries().filter(function (e) { return e.status !== null && e.t >= hiddenBefore && (showWorkers() || !/\(worker\)/.test(e.transport)); });
     var box = $('log-wire');
-    var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 24; // oldest at top, newest at bottom: follow new entries only if already at the bottom
-    var rows = list.map(function (e) {
-      var names = eventsOf(e).map(function (ev) { return ev.event_type; });
-      var cls = e.ok ? 'ok' : (e.status === 0 || e.status >= 400 ? 'bad' : '');
-      // A line belongs to a product if its URL or one of its event names does (not the whole payload: one upload batches every product's events).
-      var why = explain(e);
-      return '<details class="log-line" data-seq="' + e.seq + '"' + pAttr(e.url + '\n' + names.join('\n')) + (openWire[e.seq] ? ' open' : '') + '><summary>' +
-        '<span class="wl-req"><span class="muted">' + time(e.t) + '</span> <b>' + esc(e.method) + '</b> ' + markup(pathOf(e.url)) +
-        ' <span class="' + cls + '">' + (e.status || 'ERR') + '</span>' +
-        (e.transport !== 'fetch' ? ' <span class="muted">' + esc(e.transport) + '</span>' : '') +
-        (names.length ? ' <span class="evs">[' + markup(names.join(', ')) + ']</span>' : '') + '</span>' +
-        '<span class="wl-why" title="' + esc(why) + '"><span class="wl-why-text">' + markup(why) + '</span></span>' +
-        '</summary><div class="wl-body">' +
-        '<div class="small muted">' + markup(e.url) + '</div>' +
-        (e.request != null && e.request !== '' ? '<div class="small">request' + (e.requestEncoding === 'gzip' ? ' (gzip, decoded)' : '') + '</div><pre>' + bodyHtml(e.request) + '</pre>' : '') +
-        '<div class="small">response</div><pre>' + bodyHtml(e.response) + '</pre>' +
-        '</div></details>';
-    }).join('');
-    box.innerHTML = '<div class="wl-head"><span class="wl-req">Request</span>' +
+    // Oldest at top, newest at bottom: follow new entries only if already at the bottom and no request is open (you're reading it).
+    var follow = box.scrollHeight - box.scrollTop - box.clientHeight < 24 && !box.querySelector('details[open]');
+    wireHead.innerHTML = '<span class="wl-req">Request</span>' +
       '<span class="wl-why">' +
       '<button type="button" class="wl-toggle" id="wl-toggle" aria-controls="log-wire" aria-expanded="' + !whyCollapsed + '" title="' + (whyCollapsed ? 'Show what each request does' : 'Hide the explanations') + '">' + (whyCollapsed ? '‹' : '›') + '</button>' +
-      '<span class="wl-why-label">What it does</span></span></div>' + (rows || '<div class="wl-empty">No requests yet.</div>');
-    if (atBottom) box.scrollTop = box.scrollHeight;
+      '<span class="wl-why-label">What it does</span></span>';
+    var want = [wireHead].concat(list.length ? list.map(wireRow) : [wireEmpty]);
+    // Reconcile in place: drop what's no longer shown, insert what's missing, leave everything else untouched (moving a node would reset its scroll).
+    var keep = new Set(want);
+    Array.prototype.slice.call(box.childNodes).forEach(function (n) { if (!keep.has(n)) box.removeChild(n); });
+    var cur = box.firstChild;
+    want.forEach(function (n) {
+      if (n === cur) cur = cur.nextSibling;
+      else box.insertBefore(n, cur);
+    });
+    if (follow) box.scrollTop = box.scrollHeight;
   }
   $('log-show-workers').addEventListener('change', renderWire);
   $('log-wire').addEventListener('toggle', function (ev) {
