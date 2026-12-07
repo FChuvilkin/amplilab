@@ -22,6 +22,7 @@
         'engagement-browser': '1.0.13',
         'Web Experiment script': 'CDN, unversioned'
       },
+      sdk: { name: 'Unified SDK 1.2.9', source: 'npm @amplitude/unified, bundled in dist/amplitude-unified.js' },
       initOptions: window.amplitudeInitOptions,
       sources: ['src/main.js', 'package.json'],
       remoteConfigUrl: 'https://sr-client-cfg.amplitude.com/config/' + API_KEY + '?config_group=browser',
@@ -59,34 +60,61 @@
 
     ids: function () { return { deviceId: amp.getDeviceId(), sessionId: amp.getSessionId(), userId: amp.getUserId() }; },
 
+    // Left side of Live state: what exists right now, grouped by product. Timings are in timeline() on the right.
     status: function () {
       var rows = [];
+      var SR = 'Session Replay plugin (in Unified SDK)', WE = 'Web Experiment script', GS = 'Guides & Surveys (Unified SDK plugin)', FE = 'Feature Experiment (Unified SDK)';
 
       var sr = amp.sessionReplay();
       var replayId = sr && sr.getSessionReplayProperties ? sr.getSessionReplayProperties()['[Amplitude] Session Replay ID'] : null;
-      // Left (state list): just the replay ID. Right (self-checks): just whether it is recording.
-      rows.push({ label: 'Session Replay ID', value: replayId || '–' });
-      rows.push({ label: 'Session Replay', value: !sr ? 'plugin not loaded' : replayId ? 'recording' : 'plugin loaded, not recording (not sampled?)', ok: !!replayId, checkOnly: true });
+      rows.push({ group: SR, label: 'Status', value: !sr ? 'not loaded' : replayId ? 'recording' : 'loaded, not recording (not sampled?)' });
+      rows.push({ group: SR, label: 'Replay ID', value: replayId || '–' });
 
-      rows.push({ label: 'Web Experiment', value: window.webExperiment ? 'script loaded (window.webExperiment present)' : 'script not loaded', ok: !!window.webExperiment });
+      rows.push({ group: WE, label: 'Loaded from', value: 'CDN: cdn.amplitude.com/script/' + API_KEY + '.experiment.js' + (window.webExperiment ? '' : ' (not loaded)') });
 
-      // Guides & Surveys: the runtime the plugin injects is window.engagement; gs.list() = guides/surveys available to this user.
+      // Guides & Surveys: the plugin injects the engagement-browser runtime (window.engagement); gs.list() = guides/surveys for this user.
       var eng = window.engagement;
       var booted = !!(eng && eng._analytics && eng._analytics.hasBooted);
       var guides = null;
       try { guides = booted && eng.gs && eng.gs.list ? eng.gs.list() : null; } catch (e) { guides = null; }
-      rows.push({ label: 'Guides & Surveys', value: !eng ? 'not loaded (no window.engagement)' : !booted ? 'window.engagement loaded, not booted' : 'booted, ' + (Array.isArray(guides) ? guides.length + ' guide(s)/survey(s) for this user' : 'guide list unavailable'), ok: booted });
+      rows.push({ group: GS, label: 'Runtime', value: 'engagement-browser, CDN: cdn.amplitude.com/engagement-browser/prod (injected by the plugin)' });
+      rows.push({ group: GS, label: 'Status', value: !eng ? 'runtime not loaded (no window.engagement)' : !booted ? 'runtime loaded, not booted' : 'booted, ' + (Array.isArray(guides) ? guides.length + ' guide(s)/survey(s) for this user' : 'guide list unavailable') });
 
       var exp = amp.experiment();
-      if (!exp) { rows.push({ label: 'Feature Experiment', value: 'plugin not loaded', ok: false }); return Promise.resolve(rows); }
+      if (!exp) { rows.push({ group: FE, label: 'Flags', value: 'plugin not loaded' }); return Promise.resolve(rows); }
       return exp.fetch().then(function () {
         var all = exp.all(), keys = Object.keys(all);
-        rows.push({ label: 'Feature Experiment', value: keys.length ? keys.map(function (k) { return k + '=' + all[k].value; }).join(', ') : 'fetched, no flags for this user' });
+        rows.push({ group: FE, label: 'Flags', value: keys.length ? keys.map(function (k) { return k + '=' + all[k].value; }).join(', ') : 'fetched, no flags for this user' });
         return rows;
       }, function (err) {
-        rows.push({ label: 'Feature Experiment', value: 'fetch failed: ' + err, ok: false });
+        rows.push({ group: FE, label: 'Flags', value: 'fetch failed: ' + err });
         return rows;
       });
+    },
+
+    // Right side of Live state: what happened, when (ms after navigation start). lab.js adds SDK init and uploads.
+    timeline: function () {
+      function resourceAt(re) {
+        var r = performance.getEntriesByType('resource').filter(function (e) { return re.test(e.name); })[0];
+        return r ? Math.round(r.responseEnd) : null;
+      }
+      function sinceNav(epochMs) { return Math.round(epochMs - performance.timeOrigin); }
+      function firstRequest(re) {
+        var e = window.LabEarly && window.LabEarly.entries().filter(function (x) { return re.test(x.url) && x.status !== null; })[0];
+        return e ? { at: sinceNav(e.tDone || e.t), ok: e.ok, status: e.status } : null;
+      }
+      function step(label, at, note) { return { label: label, at: at, state: at !== null ? 'done' : 'pending', note: note || null }; }
+      var steps = [];
+      steps.push(step('Unified SDK bundle loaded (dist/amplitude-unified.js)', resourceAt(/amplitude-unified\.js/)));
+      steps.push(step('Web Experiment script loaded', resourceAt(/\.experiment\.js/)));
+      var replayUp = firstRequest(/api-sr\.amplitude\.com\/sessions/);
+      steps.push(replayUp ? { label: 'First Session Replay upload', at: replayUp.at, state: replayUp.ok ? 'done' : 'failed', note: replayUp.ok ? null : 'HTTP ' + replayUp.status } : step('First Session Replay upload', null));
+      steps.push(step('Guides & Surveys runtime loaded (engagement-browser)', resourceAt(/engagement-browser/)));
+      var gs = firstRequest(/gs\.amplitude\.com\/sdk\/v1\/config/);
+      steps.push(gs ? { label: 'Guides & Surveys config fetched', at: gs.at, state: gs.ok ? 'done' : 'failed' } : step('Guides & Surveys config fetched', null));
+      var fe = firstRequest(/api\.lab\.amplitude\.com|flag\.lab\.amplitude\.com/);
+      steps.push(fe ? { label: 'Feature Experiment flags fetched', at: fe.at, state: fe.ok ? 'done' : 'failed' } : step('Feature Experiment flags fetched', null));
+      return steps;
     }
   };
 })();

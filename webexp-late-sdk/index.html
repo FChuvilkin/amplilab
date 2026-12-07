@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AmpliLab · Web Experiment + Late Browser SDK</title>
+
+  <!-- Lab tooling, not Amplitude: network tap. Must load before any Amplitude script. -->
+  <script src="../shared/lab-early.js" data-lab></script>
+
+  <!-- ===== Amplitude wiring for this variant ===== -->
+  <!-- 1. Web Experiment: synchronous and first in <head>, so variants apply before paint. -->
+  <script src="https://cdn.amplitude.com/script/68ce6f001a10d981283ececf21c1f05a.experiment.js"></script>
+  <!-- 2. Analytics SDK (Browser SDK 2.52.0, CDN), added LATE by sdk-loader.js: after ?sdkDelay= ms (default 0, or "never"),
+          via the official async snippet (default) or a plain script tag (?sdkLoad=tag). -->
+  <script src="sdk-loader.js"></script>
+  <!-- ===== end of Amplitude wiring ===== -->
+
+  <!-- Lab tooling: adapter.js maps the shared page's actions onto this variant's SDK. -->
+  <script src="adapter.js" data-lab></script>
+  <script src="../registry.js" data-lab></script>
+  <link rel="stylesheet" href="../shared/lab.css">
+</head>
+<body data-lab-page="home">
+  <!-- The whole page is rendered by shared/lab.js, identical in every variant. -->
+  <script src="../shared/lab.js" data-lab></script>
+</body>
+</html>

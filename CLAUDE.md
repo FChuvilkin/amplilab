@@ -19,6 +19,14 @@ AmpliLab: an Amplitude Implementation Lab. The same simple page, wired to Amplit
 - Each variant page shows its own SDK state (device_id, session_id, replay status, experiment status) and an on-page log of what it tracked. These are debugging pages; make the wiring visible, not hidden.
 - Do not add tests, linters or CI unless explicitly asked.
 
+## Answering questions about Amplitude
+Same approach as the AmpliDoc repo, without the email draft.
+- Base answers on Amplitude's documentation first (`amplitude.com/docs`, via web search limited to that site or by fetching the page). The docs are the authority; if another source disagrees, say so and the docs win. Then, if needed: Amplitude community (`community.amplitude.com`), Amplitude's public SDK source code on GitHub, and what this lab has observed.
+- **Inline citations:** every factual statement and every number (defaults, limits, versions, cookie names, timings) gets its source right next to it, e.g. "Web Experiment buffers impressions while consent is pending ([docs](https://amplitude.com/docs/web-experiment/cookies-and-consent-management))".
+- Mark what isn't from the docs: lab observations as "(observed in AmpliLab, `<variant>`, `<date>`)", source code as "([source](<GitHub link>))", and anything reasoned out as **inferred**. Never present an inference as documented.
+- End with a **Sources** list (all links used) and a one-line **Confidence**: docs confirm / rests on lab observation / rests on community or source code / inferred.
+- If no source answers it, say so plainly and don't guess.
+
 ## Run locally
 `python3 -m http.server 8000` from the repo root, then open `http://localhost:8000/`. Use the server, not `file://` (SDK cookies/storage).
 
