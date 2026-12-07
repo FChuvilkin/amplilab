@@ -67,6 +67,7 @@ main { max-width: 1260px; margin: 0 auto; padding: 32px 24px 64px; }
 .meta dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 #variant-products { display: flex; flex-wrap: wrap; gap: 8px; }
 .meta-title { font-family: var(--font-serif); font-size: 30px; line-height: 1.2; }
+.meta-desc { margin: 0; max-width: 80ch; font-size: 15px; line-height: 1.55; }
 .badge { display: inline-flex; align-items: center; font-size: 13px; font-weight: 500; padding: 4px 12px; border-radius: 999px; background: var(--cream); color: var(--ink); }
 /* products you can click to highlight (see "product focus" in lab.js) */
 .badge-btn { border: 1px solid transparent; font-family: var(--font-sans); cursor: pointer; transition: background-color .3s var(--ease), color .3s var(--ease), border-color .3s var(--ease); }
@@ -118,7 +119,12 @@ input::placeholder { color: var(--ink-soft); }
 @media (max-width: 900px) { .state-cols { grid-template-columns: 1fr; } }
 #state dl { display: grid; grid-template-columns: 150px 1fr; column-gap: 12px; row-gap: 6px; margin: 0; font: 13px/1.6 var(--font-mono); align-content: start; }
 #state dt { color: var(--ink-soft); font-family: var(--font-sans); font-weight: 500; }
-#state dd { margin: 0; word-break: break-all; }
+#state dt { overflow-wrap: anywhere; }
+#state dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; } /* pre-wrap: adapters can return multi-line values, e.g. pretty-printed JSON */
+/* folded cookie/storage value ("Hide cookie & storage details") */
+.state-fold > summary { cursor: pointer; color: var(--ink-2); font-family: var(--font-sans); list-style-position: inside; white-space: normal; }
+.state-fold > summary:hover { color: var(--ink); }
+.state-fold[open] > summary { margin-bottom: 4px; }
 .checks { list-style: none; padding: 0 0 0 24px; margin: 0; font-size: 14px; border-left: 1px solid var(--line); display: grid; gap: 8px; align-content: start; }
 @media (max-width: 900px) { .checks { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 16px; } }
 .checks li { display: flex; gap: 10px; align-items: flex-start; color: var(--ink); word-break: break-word; }
@@ -126,9 +132,19 @@ input::placeholder { color: var(--ink-soft); }
 .checks li.ok .check-mark { background: var(--sage); }
 .checks li.bad .check-mark { background: var(--rust); }
 .checks li.bad { color: var(--rust); }
+/* Live state: group headings on the left, timeline on the right */
+#state dt.state-group { grid-column: 1 / -1; margin-top: 10px; padding-bottom: 4px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+#state dt.state-group:first-child { margin-top: 0; }
+.checks .tl-time { flex: 0 0 64px; font: 12px/22px var(--font-mono); color: var(--ink-soft); text-align: right; }
+.checks li.bad .tl-time { color: inherit; }
+.checks .tl-text { min-width: 0; }
+.checks .tl-note { display: block; font-size: 12px; color: var(--ink-soft); }
+.checks li.bad .tl-note { color: inherit; opacity: .85; }
+.checks li.tl-foot { display: block; margin-top: 6px; font-size: 12px; color: var(--ink-soft); }
 
 /* log */
 .log-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); cursor: pointer; user-select: none; }
+.log-toggle[hidden] { display: none; }
 .log-toggle input { accent-color: var(--sage); width: 16px; height: 16px; margin: 0; cursor: pointer; }
 .log-cols { display: block; }
 .log-cols h3 { font-size: 18px; margin-bottom: 8px; }

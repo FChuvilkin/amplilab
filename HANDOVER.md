@@ -1,6 +1,6 @@
 # HANDOVER — AmpliLab
 
-Last updated: 2026-11-30. Written by the agent that built the first pieces inside the FT demo-site repo (`FChuvilkin/fedor-test`) and moved them here.
+Last updated: 2026-12-07. Written by the agent that built the first pieces inside the FT demo-site repo (`FChuvilkin/fedor-test`) and moved them here.
 
 ## Goal
 An "implementation lab": identical pages, each wired to Amplitude differently, each streaming into its own Amplitude project, published on GitHub Pages so external people can open them. Pages are for debugging: they show exactly how Amplitude is implemented on them, plus live SDK state and a log.
@@ -40,6 +40,37 @@ An "implementation lab": identical pages, each wired to Amplitude differently, e
 - **Wire "What it does" column:** every wire line has a plain-English explanation on the right (`explain()` in `shared/lab.js`, rules by host + path; unknown requests say "no explanation yet"). Max 2 lines (CSS line-clamp; full text on hover), so keep explanations short. The column collapses to a thin strip via `#wl-toggle`; collapsed rows are single-line with ellipsis. State is stored in localStorage `amplilab.wireWhyCollapsed`. The column band is painted on the `.log` box (`background-attachment: local`), so it always reaches the bottom.
 - **Wire rows are stable (2026-11-30):** `renderWire()` no longer rebuilds the log with `innerHTML`. Each entry is rendered once (`wireRow()`, cached by `seq`) and new rows are reconciled in place, so an open request keeps its inner scroll position and selection while new requests arrive. Auto-follow to the bottom is skipped while any request is open.
 - Colours: green (sage) is reserved for product highlights; inline code chips use the neutral `--chip` grey.
+
+## webexp-late-sdk variant (built 2026-12-07)
+- Purpose: test case #7 from a client implementation review: do Web Experiment impressions still arrive, with the same `device_id` as `amplitude.getDeviceId()`, when the Analytics SDK loads AFTER the Web Experiment script? Only cases 7a–7d are in scope (no consent, no form or webhook, no cross-subdomain).
+- API key `68ce6f001a10d981283ececf21c1f05a`, own project, US data center (all lab projects are US for now).
+- Wiring: Web Experiment script sync and first; then `sdk-loader.js` adds Browser SDK **2.52.0 from the CDN** (no build). `?sdkDelay=0|<ms>|never` sets when; `?sdkLoad=snippet` (default; official async snippet from the npm package with the script insertion delayed, stub `window.amplitude` exists from the start) or `?sdkLoad=tag` (plain script tag, nothing defined before it loads). `window.amplitudeReady` resolves when `init()` finishes; the adapter queues every lab call until then.
+- Status rows: SDK load timeline, stub vs initialised, decoded `AMP_68ce6f001a` cookie, decoded `EXP_68ce6f001a_identity` cookie, `EXP_*` localStorage, impressions on the wire. Self-checks: impression sent, impression `device_id` = `getDeviceId()`, no duplicate impressions. The adapter dispatches `lab:status` (new generic hook in `shared/lab.js`) when the Wire log changes, so these rows stay current.
+- Test URLs (clear site data first, except 7c): 7a `?sdkDelay=0` · 7b `?sdkDelay=3000` · 7c reload 7b · 7d `?sdkDelay=never`, then `page-2.html?sdkDelay=0`. Repeat with `&sdkLoad=tag`.
+- Verified 2026-12-07 in headless Chrome (local): all four cases load and behave as intended; `Lab Page Viewed` is accepted (200). **No impressions yet**, because the project has no running Web Experiment (`initialFlags: "[]"` in the served script). Observed: Web Experiment writes its own visitor ID (`web_exp_id`, a separate UUID, not the AMP device ID) to `EXP_68ce6f001a` in localStorage and `EXP_68ce6f001a_identity` cookie on first load, even when the SDK never loads; the `EXP_68ce6f001a` cookie stays unset.
+- Experiment in the project: flag `browser-sdk-inits-with-delay-spike` (experiment key `exp-1`), 50/50, page regex `.*/webexp-late-sdk/.*`, treatment sets `#btn-track-event` text to "Fire event!". Bucketing selector is `context.user.web_exp_id_v2` (Web Experiment's own ID), not the SDK device ID.
+- **Results 2026-12-07** (headless Chrome, localhost, both `sdkLoad=snippet` and `sdkLoad=tag`, identical outcome):
+  - 7a `sdkDelay=0`: 1 `$impression`, `device_id` = `getDeviceId()`, accepted (200).
+  - 7b `sdkDelay=3000`, first visit: variant applied before paint (button text changed at once); the impression waits in memory and goes out in the SDK's first batch at ~4 s, with the SDK's `device_id`. Pass.
+  - 7c reload: same variant, same `device_id` (AMP cookie reused), one impression per page load (one per page view is Web Experiment's normal behaviour, not a duplicate).
+  - 7d `sdkDelay=never`: nothing sent; the impression is persisted to localStorage `EXP_unsent_$default_instance` (event type, flag, variant, page url, original time, **no device ID**). On the next page with the SDK it is sent together with that page's own impression, both with the new SDK `device_id`; the queued one keeps its original `time` and page-1 url. Nothing is lost.
+  - Takeaways: impressions never carry `web_exp_id`; they always get whatever device ID the SDK has when they're sent. Variant assignment depends only on `web_exp_id_v2` (EXP_ storage), so it stays stable even if the AMP device ID changes.
+- To do: confirm in Amplitude (User Lookup / experiment analysis) that the `[Experiment] Impression` events landed on the right devices; optionally re-run from GitHub Pages.
+
+## Variant description on the page (2026-12-07)
+- Every variant page has a "Description" row between Implementation and Products implemented, showing the variant's registry `method` text (the landing-page card description) (`#variant-description`, `.meta-desc`). Single source: `registry.js`; edit it there.
+
+## Explicit SDK and script names in Live state (2026-12-07)
+- Adapter contract has `info.sdk = { name, source }`: the SDK that `ready` waits for. `shared/lab.js` shows it in the "Analytics SDK" row and the "<name> initialised" check. Adapters name every script by product + version + where it loads from (e.g. "Web Experiment script (CDN: cdn.amplitude.com/script/<key>.experiment.js)", "Session Replay plugin (in Unified SDK)"). Keep doing this for new variants: never a bare "SDK".
+
+## Cookies & storage rows in Live state (2026-12-07)
+- Status rows with `storage: true` + `summary` are always folded into an expandable `<details class="state-fold">` showing only the summary (e.g. "assigned · 7 fields"); expanded ones stay open across the 2 s re-render. Rows that aren't set ("not set") are plain text. The "Hide cookies & storage" checkbox (`#state-hide-storage`, remembered in localStorage `amplilab.hideStorageDetails`) removes these rows entirely. It only appears when the adapter returns storage rows (so not on unified-sdk).
+
+## Live state redesign: grouped state + timeline (2026-12-07)
+- **Left = state, grouped.** Status rows carry `group`; lab.js renders a heading per group (first the `info.sdk` group, which lab.js fills with Loaded from / device_id / session_id / user_id; adapter rows with `group: 'sdk'` join it, `top: true` puts one right after Loaded from). Each fact appears once; timings are NOT on the left.
+- **Right = timeline.** Steps `{ label, at, state: done|pending|failed, note?, order? }`, `at` = ms after navigation start (negative = earlier page/visit, shown as "earlier"). Done/failed steps sorted by time, pending ones red at the bottom in `order` (expected sequence). lab.js adds: SDK initialised (order 50), first upload accepted (90, time = response), failed requests. Adapters add theirs via optional sync `timeline()`. Legacy `ok` rows still become steps (time = when lab.js first saw them ok). Footer: uploads accepted, failed requests.
+- Timing sources: script loads from Resource Timing (`responseEnd`); request times from `shared/lab-early.js` (`t` = sent, new `tDone` = response); Web Experiment visitor ID from `first_seen` (seconds) in `EXP_<slice>_DEFAULT_USER_PROVIDER`; exposure from the impression's own `time` (queued ones keep it in `eventProperties.time`); variant from `webExperiment.urlExposureCache`.
+- webexp-late-sdk story: Web Experiment script loaded → visitor ID created/found → variant applied + exposure recorded → Browser SDK script added (sdkDelay) → loaded → initialised → impression sent (device_id checked, duplicates/queued-from-earlier-page flagged) → first upload accepted. unified-sdk: bundle loaded, Web Experiment script, G&S runtime + config, SDK initialised, flags fetched, first upload, first Session Replay upload.
 
 ## Next steps, in order
 1. **Finish verifying the publish** in the Amplitude UI: check that a replay plays; create a Web Experiment targeting `https://fchuvilkin.github.io/amplilab/unified-sdk/` (e.g. edit `#btn-track-event` text) and confirm `$exposure` arrives in the Wire log.

@@ -32,6 +32,15 @@ window.LAB_REGISTRY = [
     status: 'live'
   },
   {
+    slug: 'webexp-late-sdk',
+    title: 'Web Experiment + Late Browser SDK',
+    method: 'Web Experiment script synchronous and first in <head>; Browser SDK 2 (CDN) added later, with a configurable delay (?sdkDelay=) via the async snippet or a plain script tag. Tests whether experiment impressions survive a late SDK.',
+    products: ['Web Experiment', 'Analytics'],
+    build: 'none',
+    apiKey: '68ce6f001a10d981283ececf21c1f05a',
+    status: 'live'
+  },
+  {
     slug: 'http-api',
     title: 'HTTP API + standalone Session Replay',
     method: 'No analytics SDK. Events sent with fetch() to /2/httpapi; device, session and replay IDs managed by hand; Session Replay via the standalone SDK.',

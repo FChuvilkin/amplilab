@@ -8,20 +8,36 @@
 // The adapter contract: each variant defines window.LabAdapter (in its adapter.js) as
 //   {
 //     info:      { slug, title, products[], apiKey, serverZone, versions{}, initOptions, sources[],
-//                  remoteConfigUrl, caveats[] },
+//                  remoteConfigUrl, caveats[],
+//                  sdk: { name, source } },   which SDK `ready` refers to, e.g. { name: 'Browser SDK 2.52.0',
+//                                             source: 'CDN: cdn.amplitude.com/libs/…' }; named in Live state
 //     ready:     Promise that resolves when the SDK is initialised,
 //     track(name, props), identify({ set, add }), setUserId(id), revenue({ productId, price, quantity, revenueType }),
 //     reset(), flush(),                              -> may return promises
 //     ids():     { deviceId, sessionId, userId },
-//     status():  Promise<[{ label, value, ok, checkOnly? }]>  product-specific state rows (replay, flags, ...);
-//                ok:boolean also makes the row a self-check on the right; checkOnly:true shows it only there
+//     status():  Promise<[{ label, value, group?, ok?, checkOnly?, storage?, summary? }]>  product-specific state rows;
+//                group: heading the row is listed under on the left ('sdk' = the info.sdk group, which lab.js starts
+//                  with Loaded from / device_id / session_id / user_id; top:true puts a row right after Loaded from);
+//                  groups appear in order of first use;
+//                ok:boolean (legacy) also adds a timeline step on the right, timed when lab.js first saw it ok;
+//                checkOnly:true shows the row only on the right;
+//                storage:true marks a cookie/localStorage row: its value is folded into an expandable block with
+//                `summary` (e.g. 'assigned · 7 fields') as the visible line; "Hide cookies & storage" hides the row
+//     timeline(): optional, sync: [{ label, at, state, note?, order? }]  steps for the right-hand timeline.
+//                at = ms after navigation start (negative = happened on an earlier page/visit, null = not yet);
+//                state = 'done' | 'pending' | 'failed'. Done/failed steps are listed by time, pending ones in red at
+//                the bottom, sorted by `order` (expected sequence). lab.js adds its own steps: SDK initialised
+//                (order 50), first upload accepted (order 90), failed requests. Steps without order sort after.
 //   }
+// status() runs once the SDK is ready and again after 4 s. An adapter whose rows change later (e.g. ones built
+// from the Wire log) can dispatch a 'lab:status' event on document to have status() run again.
 (function () {
   'use strict';
 
   var A = window.LabAdapter;
   var early = window.LabEarly || { entries: function () { return []; } };
   var info = (A && A.info) || {};
+  var SDK = info.sdk || { name: 'SDK' };
   var PAGE = document.body.getAttribute('data-lab-page') || 'home';
   var registry = window.LAB_REGISTRY || [];
   var REPO = window.LAB_REPO || '';
@@ -90,6 +106,7 @@
     return '<button type="button" class="badge badge-btn" id="product-' + def.key + '" data-product="' + def.key + '" aria-pressed="false" title="Highlight everything on this page that relates to ' + esc(p) + '">' + esc(p) + '</button>';
   }
 
+  var entry = registry.filter(function (v) { return v.slug === info.slug; })[0]; // this variant's registry entry (its description is the card text on the landing page)
   function metaRow(label, value) { return '<div class="meta-row"><dt>' + label + '</dt><dd>' + value + '</dd></div>'; }
 
   var header =
@@ -111,6 +128,7 @@
     '<section class="meta" id="meta">' +
       '<dl>' +
         metaRow('Implementation', '<span class="meta-title" id="variant-title">' + esc(info.title || 'No adapter loaded') + '</span>') +
+        (entry && entry.method ? metaRow('Description', '<p class="meta-desc" id="variant-description">' + esc(entry.method) + '</p>') : '') +
         metaRow('Products implemented', '<span id="variant-products">' + ((info.products || []).map(productBadge).join('') || '–') + '</span>') +
         (versions ? metaRow('Versions', '<span class="versions" id="variant-versions">' + versions + '</span>') : '') +
       '</dl>' +
@@ -155,7 +173,9 @@
 
   var state =
     '<section class="panel" id="state">' +
-      sectionHead('02', 'Live state') +
+      sectionHead('02', 'Live state',
+        '<span class="strip-spacer"></span>' +
+        '<label class="log-toggle" id="state-storage-toggle" hidden><input type="checkbox" id="state-hide-storage"> Hide cookies &amp; storage</label>') +
       '<div class="state-cols">' +
         '<dl id="state-list"></dl>' +
         '<ul class="checks" id="checks"></ul>' +
@@ -295,43 +315,100 @@
 
   // ---------- state + self-checks ----------
   var readyAt = null, readyError = null; // readyAt = ms since navigation start
+  // Storage rows (cookies, localStorage) are always folded into <details>; which ones are expanded is kept across
+  // re-renders (the list is rebuilt every 2 s), keyed by row label. "Hide cookies & storage" removes those rows
+  // altogether. The checkbox state is remembered.
+  var hideStorage = false, openStorage = {};
+  try { hideStorage = localStorage.getItem('amplilab.hideStorageDetails') === '1'; } catch (x) {}
+  $('state-hide-storage').checked = hideStorage;
+  $('state-hide-storage').addEventListener('change', function () {
+    hideStorage = this.checked;
+    try { localStorage.setItem('amplilab.hideStorageDetails', hideStorage ? '1' : '0'); } catch (x) {}
+    renderState();
+  });
+  $('state-list').addEventListener('toggle', function (ev) {
+    var l = ev.target.getAttribute && ev.target.getAttribute('data-label');
+    if (l) openStorage[l] = ev.target.open;
+  }, true);
+  function stateValue(r) {
+    if (!r.storage || !r.summary) return markup(r.value); // no summary = nothing to fold (e.g. 'not set')
+    return '<details class="state-fold" data-label="' + esc(r.label) + '"' + (openStorage[r.label] ? ' open' : '') + '><summary>' + markup(r.summary) + '</summary>' + markup(r.value) + '</details>';
+  }
   var statusRows = [];
+  var okSeenAt = {}; // legacy ok rows: when lab.js first saw each one ok
+
+  function sinceNav(epochMs) { return Math.round(epochMs - performance.timeOrigin); }
 
   function renderState() {
     var ids = {};
     try { ids = A && A.ready && readyAt !== null ? A.ids() || {} : {}; } catch (e) { ids = {}; }
-    var rows = [
-      { label: 'SDK', value: !A ? 'no adapter (window.LabAdapter missing)' : readyError ? 'init failed: ' + readyError : readyAt === null ? 'initialising…' : 'ready ' + readyAt + ' ms after navigation start', ok: !!A && readyAt !== null && !readyError },
-      { label: 'device_id', value: ids.deviceId || '–', id: 'd-device' },
-      { label: 'session_id', value: ids.sessionId || '–', id: 'd-session' },
-      { label: 'user_id', value: ids.userId || '(none)', id: 'd-user' }
-    ].concat(statusRows);
-    $('state-list').innerHTML = rows.filter(function (r) { return !r.checkOnly; }).map(function (r) {
-      var p = pAttr(r.label + '\n' + r.value);
-      return '<dt' + p + '>' + markup(r.label) + '</dt><dd' + p + (r.id ? ' id="' + r.id + '"' : '') + (r.ok === false ? ' class="bad"' : '') + '>' + markup(r.value) + '</dd>';
-    }).join('');
 
-    var entries = early.entries().filter(function (e) { return e.status !== null; });
-    var uploads = entries.filter(function (e) { return e.method === 'POST' && eventsOf(e).length; });
-    var accepted = uploads.filter(function (e) { return e.ok; });
-    var failed = entries.filter(function (e) { return e.status === 0 || e.status >= 400; });
-    var lastEvents = uploads.length ? eventsOf(uploads[uploads.length - 1]) : [];
-    var checks = [
-      [!!A, 'Implementation Adapter loaded'],
-      [readyAt !== null && !readyError, 'SDK initialised'],
-      [!!ids.deviceId, 'device_id set'],
-      [!!ids.sessionId, 'session_id set'],
-      [accepted.length > 0, 'Amplitude accepted an event upload (' + accepted.length + '/' + uploads.length + ' uploads 2xx)'],
-      [failed.length === 0, failed.length ? failed.length + ' failed request(s) to Amplitude' : 'No failed requests to Amplitude']
+    // ----- left: state, grouped -----
+    var rows = [
+      { group: 'sdk', label: 'Loaded from', value: SDK.source || '–' },
+      { group: 'sdk', label: 'device_id', value: ids.deviceId || '–', id: 'd-device' },
+      { group: 'sdk', label: 'session_id', value: ids.sessionId || '–', id: 'd-session' },
+      { group: 'sdk', label: 'user_id', value: ids.userId || '(none)', id: 'd-user' }
     ];
-    statusRows.forEach(function (r) { if (typeof r.ok === 'boolean') checks.push([r.ok, r.label + ': ' + r.value]); });
-    $('checks').innerHTML = checks.map(function (c) { return '<li class="' + (c[0] ? 'ok' : 'bad') + '"' + pAttr(c[1]) + '><span class="check-mark" aria-hidden="true">' + (c[0] ? '✓' : '✗') + '</span><span>' + markup(c[1]) + '</span></li>'; }).join('');
+    rows.splice.apply(rows, [1, 0].concat(statusRows.filter(function (r) { return r.group === 'sdk' && r.top; })));
+    rows = rows.concat(statusRows.filter(function (r) { return !(r.group === 'sdk' && r.top); })).filter(function (r) { return !r.checkOnly; });
+    var hasStorage = rows.some(function (r) { return r.storage; });
+    if (hideStorage) rows = rows.filter(function (r) { return !r.storage; });
+    var order = [], byGroup = {};
+    rows.forEach(function (r) {
+      var g = r.group || 'Other';
+      if (!byGroup[g]) { byGroup[g] = []; order.push(g); }
+      byGroup[g].push(r);
+    });
+    $('state-list').innerHTML = order.map(function (g) {
+      var title = g === 'sdk' ? SDK.name : g;
+      return '<dt class="state-group"' + pAttr(title) + '>' + markup(title) + '</dt>' + byGroup[g].map(function (r) {
+        var p = pAttr(r.label + '\n' + r.value);
+        return '<dt' + p + '>' + markup(r.label) + '</dt><dd' + p + (r.id ? ' id="' + r.id + '"' : '') + (r.ok === false ? ' class="bad"' : '') + '>' + stateValue(r) + '</dd>';
+      }).join('');
+    }).join('');
+    $('state-storage-toggle').hidden = !hasStorage;
+
+    // ----- right: timeline, in order of appearance -----
+    var all = early.entries().filter(function (e) { return e.status !== null; });
+    var ups = all.filter(function (e) { return e.method === 'POST' && eventsOf(e).length; });
+    var firstOk = ups.filter(function (e) { return e.ok; })[0];
+    var steps = [];
+    if (!A) steps.push({ label: 'Lab adapter (window.LabAdapter) missing', at: null, state: 'failed' });
+    steps.push({ order: 50, label: SDK.name + ' initialised (device_id and session_id set)', at: readyError ? null : readyAt, state: readyError ? 'failed' : readyAt !== null ? 'done' : 'pending', note: readyError ? 'init failed: ' + readyError : null });
+    steps.push(firstOk
+      ? { order: 90, label: 'First event upload accepted by Amplitude', at: sinceNav(firstOk.tDone || firstOk.t), state: 'done', note: eventsOf(firstOk).map(function (ev) { return ev.event_type; }).join(', ') }
+      : { order: 90, label: 'First event upload accepted by Amplitude', at: null, state: 'pending' });
+    all.filter(function (e) { return e.status === 0 || e.status >= 400; }).forEach(function (e) {
+      steps.push({ label: 'Request failed (' + (e.status || 'network error') + ')', at: sinceNav(e.tDone || e.t), state: 'failed', note: e.method + ' ' + pathOf(e.url) });
+    });
+    try { if (A && A.timeline) steps = steps.concat((A.timeline() || []).map(function (s, i) { if (s.order === undefined) s.order = 100 + i; return s; })); } catch (err) { steps.push({ label: 'timeline() failed', at: null, state: 'failed', note: String(err) }); }
+    statusRows.forEach(function (r) {
+      if (typeof r.ok !== 'boolean') return;
+      if (r.ok && okSeenAt[r.label] === undefined) okSeenAt[r.label] = Math.round(performance.now());
+      steps.push({ label: r.label, at: r.ok ? okSeenAt[r.label] : null, state: r.ok ? 'done' : 'pending', note: r.value + (r.ok ? ' (time = when the page noticed)' : '') });
+    });
+    var timed = steps.filter(function (s) { return s.state !== 'pending'; }).sort(function (a, b) { return (a.at === null ? Infinity : a.at) - (b.at === null ? Infinity : b.at); });
+    var waiting = steps.filter(function (s) { return s.state === 'pending'; }).sort(function (a, b) { return (a.order || 999) - (b.order || 999); });
+    var nFailed = all.filter(function (e) { return e.status === 0 || e.status >= 400; }).length;
+    $('checks').innerHTML = timed.concat(waiting).map(function (s) {
+      var ok = s.state === 'done';
+      var when = s.state === 'pending' ? 'waiting' : s.at === null ? '' : s.at < 0 ? 'earlier' : s.at + ' ms';
+      var text = s.label + (s.note ? '\n' + s.note : '');
+      return '<li class="' + (ok ? 'ok' : 'bad') + '"' + pAttr(text) + '><span class="check-mark" aria-hidden="true">' + (ok ? '✓' : s.state === 'failed' ? '✗' : '…') + '</span>' +
+        '<span class="tl-time">' + esc(when) + '</span>' +
+        '<span class="tl-text">' + markup(s.label) + (s.note ? '<span class="tl-note">' + markup(s.note) + '</span>' : '') + '</span></li>';
+    }).join('') +
+      '<li class="tl-foot">' + ups.filter(function (e) { return e.ok; }).length + '/' + ups.length + ' event uploads accepted · ' + (nFailed ? nFailed + ' failed request(s) to Amplitude' : 'no failed requests to Amplitude') + ' · times are ms after navigation start</li>';
   }
+
 
   function refreshStatus() {
     if (!A || !A.status) return;
     when(A.status()).then(function (rows) { statusRows = rows || []; renderState(); }, function (err) { statusRows = [{ label: 'status()', value: String(err), ok: false }]; renderState(); });
   }
+
+  document.addEventListener('lab:status', refreshStatus);
 
   function refreshAll() { renderWire(); renderState(); }
   var pending = false;

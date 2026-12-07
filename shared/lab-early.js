@@ -64,7 +64,7 @@
     return {
       entry: entry,
       done: function (status, responseText, error) {
-        entry.status = status; entry.ok = status >= 200 && status < 300; entry.error = error || null;
+        entry.status = status; entry.ok = status >= 200 && status < 300; entry.error = error || null; entry.tDone = Date.now();
         var r = tryJson(responseText); entry.response = r === undefined ? (responseText || '').slice(0, 2000) : r;
         bodyDone.then(function () { document.dispatchEvent(new CustomEvent('lab:net', { detail: entry })); });
       }
