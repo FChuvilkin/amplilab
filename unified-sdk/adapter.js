@@ -46,6 +46,15 @@
       return promiseOf(amp.identify(id));
     },
 
+    // Guides & Surveys: user properties for the current session only, straight into the engagement runtime.
+    // Docs: https://amplitude.com/docs/sdks/guides-and-surveys/sdk#set-user-properties
+    setSessionUserProperties: function (props) {
+      var eng = window.engagement;
+      if (!eng || typeof eng._setUserProperties !== 'function') return Promise.reject(new Error('window.engagement._setUserProperties is not available (runtime not loaded yet?)'));
+      eng._setUserProperties(props);
+      try { return eng._.user.user_properties; } catch (e) { return undefined; }
+    },
+
     setUserId: function (userId) { amp.setUserId(userId || undefined); },
 
     revenue: function (r) {

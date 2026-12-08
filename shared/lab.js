@@ -14,6 +14,9 @@
 //     ready:     Promise that resolves when the SDK is initialised,
 //     track(name, props), identify({ set, add }), setUserId(id), revenue({ productId, price, quantity, revenueType }),
 //     reset(), flush(),                              -> may return promises
+//     setSessionUserProperties(props): optional, Guides & Surveys only: hands user properties to the engagement
+//                runtime for this session (no event). May return the runtime's user_properties afterwards.
+//                Without it, the "User property via Engagement SDK" button is disabled.
 //     ids():     { deviceId, sessionId, userId },
 //     status():  Promise<[{ label, value, group?, ok?, checkOnly?, storage?, summary? }]>  product-specific state rows;
 //                group: heading the row is listed under on the left ('sdk' = the info.sdk group, which lab.js starts
@@ -167,6 +170,17 @@
             '<input id="identify-input" name="identify" placeholder="e.g. plan=growth, role=pm">' +
             '<button class="btn btn-primary" id="btn-identify" type="submit">Identify call</button>' +
           '</form>' +
+        '</div>' +
+        // Gives Guides & Surveys a user property straight into the engagement runtime (session only, no event),
+        // e.g. for a survey's Pre-fill key. The Identify call card above is the analytics-SDK way.
+        '<div class="action" id="action-prop-engagement">' +
+          '<div class="action-text"><h3>User property via Engagement SDK</h3><p>Calls <code>engagement._setUserProperties()</code>: the properties exist for this session in Guides &amp; Surveys only.</p></div>' +
+          '<form class="action-controls" id="prop-engagement-form" autocomplete="off">' +
+            '<label class="visually-hidden" for="prop-engagement-input">User properties input</label>' +
+            '<input id="prop-engagement-input" name="properties" placeholder="e.g. prefilled_name=value">' +
+            '<button class="btn btn-primary" id="btn-prop-engagement" type="submit"' + (A && A.setSessionUserProperties ? '' : ' disabled title="This variant has no Guides & Surveys runtime"') + '>Set property</button>' +
+          '</form>' +
+          '<p class="action-result small muted" id="prop-engagement-result"></p>' +
         '</div>' +
       '</div>' +
     '</section>';
@@ -457,6 +471,18 @@
     var text = ($('identify-input').value || '').trim();
     var ops = { set: text ? parseProps(text) : {}, add: { lab_identify_count: 1 } };
     call('identify', '', ops, function () { return A.identify(ops); }).then(renderState);
+  });
+
+  $('prop-engagement-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var text = ($('prop-engagement-input').value || '').trim();
+    if (!text) { $('prop-engagement-input').focus(); return; }
+    if (!A || !A.setSessionUserProperties) return;
+    var props = parseProps(text);
+    var out = $('prop-engagement-result');
+    when(A.setSessionUserProperties(props)).then(function (now) {
+      out.textContent = 'Set at ' + time(Date.now()) + '. engagement user_properties now: ' + JSON.stringify(now == null ? props : now);
+    }, function (err) { out.textContent = 'Failed: ' + (err && err.message || err); });
   });
 
   on('log-clear', function () { hiddenBefore = Date.now(); renderWire(); });

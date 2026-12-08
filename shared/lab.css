@@ -190,3 +190,6 @@ input::placeholder { color: var(--ink-soft); }
 #wiring pre { background: var(--code-bg); color: var(--sage-3); padding: 14px; border-radius: 12px; overflow: auto; max-height: 420px; white-space: pre-wrap; }
 #wiring ul { font-size: 14px; color: var(--ink-2); }
 #wiring .small code { background: var(--chip); padding: 1px 6px; border-radius: 4px; }
+.action-result { flex: 1 1 100%; margin: 0; overflow-wrap: anywhere; }
+.action-result:empty { display: none; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
