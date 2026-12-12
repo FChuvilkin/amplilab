@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AmpliLab | 1 user across 2 projects + Portfolio | page 1 → project 1</title>
+
+  <!-- Lab tooling, not Amplitude: network tap. Must load before any Amplitude script. -->
+  <script src="../shared/lab-early.js" data-lab></script>
+
+  <!-- ===== Amplitude wiring for this variant: PAGE 1 → PROJECT 1 ===== -->
+  <!-- Browser SDK 2.55.0 from the CDN (SRI hash from the official snippet in the npm package). -->
+  <script src="https://cdn.amplitude.com/libs/analytics-browser-2.55.0-min.js.gz" integrity="sha384-BQjEi5WurCnbK7SqjchZMOlIN4cNfu/5KFpuvk7aUmsLwsh/qfeAGR6/9jnk/LxD" crossorigin="anonymous"></script>
+  <script>
+    // Page 1 is the master: one ordinary instance with project 1's key, nothing special.
+    // Its identity cookie AMP_8e524f0ad5 is the source of truth; page 2 reads it (same domain).
+    window.amplitudeInitOptions = {
+      serverZone: 'US',
+      autocapture: { sessions: true, pageViews: false, attribution: false, formInteractions: false, fileDownloads: false, elementInteractions: false }
+    };
+    window.amplitudeReady = amplitude.init('8e524f0ad5116b193fbcf5ba1fee421b', window.amplitudeInitOptions).promise;
+  </script>
+  <!-- ===== end of Amplitude wiring ===== -->
+
+  <!-- Lab tooling: adapter.js maps the shared page's actions onto this variant's SDK. -->
+  <script src="adapter.js" data-lab></script>
+  <script src="../registry.js" data-lab></script>
+  <link rel="stylesheet" href="../shared/lab.css">
+</head>
+<body data-lab-page="home">
+  <!-- The whole page is rendered by shared/lab.js, identical in every variant. -->
+  <script src="../shared/lab.js" data-lab></script>
+</body>
+</html>
