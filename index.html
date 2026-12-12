@@ -20,18 +20,31 @@
     .card.live:hover { border-color: var(--ink-soft); transform: translateY(-2px); }
     .card.planned { background: transparent; }
     .card h2 { font-size: 24px; line-height: 1.2; margin: 0 0 12px; }
-    .card p { flex: 1; margin: 0 0 18px; font-size: 14px; color: var(--ink-2); }
     .card-status { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 12px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
     .card-status::before { content: ""; width: 8px; height: 8px; border-radius: 999px; background: var(--sage-3); }
     .card.live .card-status { color: var(--sage); }
     .card.live .card-status::before { background: var(--sage); }
-    .card-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
-    .card-badges .badge { font-size: 12px; padding: 3px 10px; }
-    .card.planned .badge { background: var(--sage-3); color: var(--ink-2); }
+    .card-bullets { flex: 1; margin: 0 0 18px; padding-left: 18px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+    .card-bullets li + li { margin-top: 6px; }
+    .card-bullets code { font-family: var(--font-mono); font-size: 12px; background: var(--chip); color: var(--ink); padding: 1px 5px; border-radius: 4px; white-space: nowrap; } /* never split a code chip across lines */
+    /* Product tiles: always the same five products in the same order. Implemented = tinted tile + coloured icon,
+       not implemented = outlined tile + grey icon. Icons are Amplitude's official product icons (black-only SVGs from
+       amplitude.com, self-hosted in shared/brand/products/), painted through a CSS mask; the colours are the lab's choice. */
+    .card-products { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0 0 16px; padding: 0; list-style: none; }
+    .card-products li { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; border-radius: 10px; background: color-mix(in srgb, var(--c) 14%, white); }
+    .card-products li.off { --c: #B9BCB8; background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+    .card-products li::before { content: ""; width: 22px; height: 22px; background: var(--c); -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+    .p-analytics { --i: url(shared/brand/products/analytics.svg); --c: #1E61F0; }
+    .p-session-replay { --i: url(shared/brand/products/session-replay.svg); --c: #7C4DFF; }
+    .p-web-experiment { --i: url(shared/brand/products/web-experiment.svg); --c: #00A3A3; }
+    .p-feature-experiment { --i: url(shared/brand/products/feature-experiment.svg); --c: #F28C28; }
+    .p-guides-surveys { --i: url(shared/brand/products/guides-surveys.svg); --c: #E0457B; }
     .card-meta { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 20px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; }
     .card-meta dt { color: var(--ink-soft); font-weight: 500; }
     .card-meta dd { margin: 0; font-family: var(--font-mono); color: var(--ink); word-break: break-all; }
     .card .btn { align-self: flex-start; }
+    .card .btn-primary, .card .btn-secondary { align-self: stretch; } /* every card button spans the card, so all have the same width */
+    .card-links { display: flex; flex-direction: column; gap: 10px; margin-top: auto; }
     .btn[aria-disabled="true"] { color: var(--ink-soft); border-color: var(--line); cursor: default; pointer-events: none; }
 
     .foot { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-soft); }
@@ -60,17 +73,38 @@
 
   <script src="registry.js"></script>
   <script>
+    // The five products every card shows, in order. A registry product counts if its name starts with one of these
+    // (so 'Analytics (HTTP API)' lights up Analytics).
+    var PRODUCTS = [
+      { key: 'analytics', name: 'Analytics' },
+      { key: 'session-replay', name: 'Session Replay' },
+      { key: 'web-experiment', name: 'Web Experiment' },
+      { key: 'feature-experiment', name: 'Feature Experiment' },
+      { key: 'guides-surveys', name: 'Guides & Surveys' }
+    ];
+    // Planned variants aren't built yet, so all their tiles are grey (the tooltip still says which products are planned).
+    function productTiles(list, live) {
+      return '<ul class="card-products">' + PRODUCTS.map(function (p) {
+        var on = list.filter(function (x) { return x.indexOf(p.name) === 0; })[0];
+        var label = (on || p.name) + (on ? (live ? ': implemented' : ': planned') : ': not implemented');
+        return '<li class="p-' + p.key + (on && live ? '' : ' off') + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"></li>';
+      }).join('') + '</ul>';
+    }
+    // Escapes text and turns `backticks` into <code>.
+    function inlineCode(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>'); }
     function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
     document.getElementById('cards').innerHTML = window.LAB_REGISTRY.slice().sort(function (a, b) { return (b.status === 'live') - (a.status === 'live'); }).map(function (v) {
       var live = v.status === 'live';
       return '<article class="card ' + esc(v.status) + '" id="card-' + esc(v.slug) + '">' +
         '<div class="card-status">' + esc(v.status) + '</div>' +
         '<h2>' + esc(v.title) + '</h2>' +
-        '<div class="card-badges">' + v.products.map(function (p) { return '<span class="badge">' + esc(p) + '</span>'; }).join('') + '</div>' +
-        '<p>' + esc(v.method) + '</p>' +
-        (live
-          ? '<a class="btn btn-primary" id="open-' + esc(v.slug) + '" href="' + esc(v.slug) + '/">Open ' + esc(v.slug) + ' →</a>'
-          : '<span class="btn btn-secondary" aria-disabled="true">Not built yet</span>') +
+        productTiles(v.products, live) +
+        '<ul class="card-bullets">' + (v.bullets || [v.method]).map(function (b) { return '<li>' + inlineCode(b) + '</li>'; }).join('') + '</ul>' +
+        (!live ? '<span class="btn btn-secondary" aria-disabled="true">Not built yet</span>'
+          : v.pages ? '<div class="card-links">' + v.pages.map(function (p, i) {
+              return '<a class="btn btn-primary" id="open-' + esc(v.slug) + '-page-' + (i + 1) + '" href="' + esc(v.slug) + '/' + esc(p.href) + '">' + esc(p.label) + '</a>';
+            }).join('') + '</div>'
+          : '<a class="btn btn-primary" id="open-' + esc(v.slug) + '" href="' + esc(v.slug) + '/">Open ' + esc(v.slug) + ' →</a>') +
         '</article>';
     }).join('');
   </script>

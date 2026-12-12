@@ -46,11 +46,11 @@
     return typeof v === 'object' && v !== null ? JSON.stringify(v, null, 2) : String(v);
   }
 
-  // Folded line for a storage row: 'assigned · 7 fields', or undefined (nothing to fold) when it isn't set.
+  // Folded line for a storage row: 'assigned | 7 fields', or undefined (nothing to fold) when it isn't set.
   function summary(v) {
     if (v === null || v === undefined || v === 'not set') return undefined;
     var o = v; if (typeof o === 'string') { try { o = JSON.parse(o); } catch (e) { return 'assigned'; } }
-    return 'assigned · ' + (Array.isArray(o) ? o.length + ' item' + (o.length === 1 ? '' : 's') : o && typeof o === 'object' ? Object.keys(o).length + ' field' + (Object.keys(o).length === 1 ? '' : 's') : 'value');
+    return 'assigned | ' + (Array.isArray(o) ? o.length + ' item' + (o.length === 1 ? '' : 's') : o && typeof o === 'object' ? Object.keys(o).length + ' field' + (Object.keys(o).length === 1 ? '' : 's') : 'value');
   }
 
   // Experiment impression events seen on the wire (shared/lab-early.js), with their send time.
@@ -134,7 +134,7 @@
         'Purpose: check whether Web Experiment impressions still arrive, and with the same device_id as amplitude.getDeviceId(), when the Analytics SDK loads after the Web Experiment script.',
         'Load order: the Web Experiment script runs first, synchronously. sdk-loader.js then adds the Analytics SDK after ?sdkDelay= ms (default 0, or "never"). ?sdkLoad=snippet (default) uses the official async snippet, which defines a stub window.amplitude at once and queues calls; ?sdkLoad=tag adds a plain <script> tag and defines nothing before it loads.',
         'Lab actions (Track event, Identify, Lab Page Viewed) wait until the SDK is initialised, so with sdkDelay=never they are never sent.',
-        'Test cases (clear site data first, except 7c): 7a ' + page + '?sdkDelay=0 · 7b ' + page + '?sdkDelay=3000 · 7c reload 7b without clearing · 7d ' + page + '?sdkDelay=never, then ' + page + 'page-2.html?sdkDelay=0. Add &sdkLoad=tag to repeat them without the snippet stub.',
+        'Test cases (clear site data first, except 7c): 7a ' + page + '?sdkDelay=0 | 7b ' + page + '?sdkDelay=3000 | 7c reload 7b without clearing | 7d ' + page + '?sdkDelay=never, then ' + page + 'page-2.html?sdkDelay=0. Add &sdkLoad=tag to repeat them without the snippet stub.',
         'Impressions need a running Web Experiment in this project that targets this page (URL contains /webexp-late-sdk/). Preview links skip normal assignment.'
       ]
     },
@@ -234,8 +234,8 @@
           order: 60,
           label: (earlier ? 'Queued impression from an earlier page sent' : 'Impression sent') + (dupe ? ' again (duplicate)' : '') + (match ? ', device_id matches the Browser SDK' : ''),
           at: i.at, state: i.ok === false || dupe || !match ? 'failed' : 'done',
-          note: (p.flag_key || '?') + ' = ' + (p.variant || '?') + (earlier ? ' · exposed on ' + url : '') +
-            (!match ? ' · impression device_id ' + i.ev.device_id + (deviceId ? ' ≠ Browser SDK ' + deviceId : '') : '') + (i.ok === false ? ' · HTTP ' + i.status : '')
+          note: (p.flag_key || '?') + ' = ' + (p.variant || '?') + (earlier ? ' | exposed on ' + url : '') +
+            (!match ? ' | impression device_id ' + i.ev.device_id + (deviceId ? ' ≠ Browser SDK ' + deviceId : '') : '') + (i.ok === false ? ' | HTTP ' + i.status : '')
         });
       });
       if (!imps.length) steps.push({ order: 60, label: 'Impression sent to Amplitude', at: null, state: 'pending',

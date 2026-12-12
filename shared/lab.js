@@ -25,7 +25,7 @@
 //                ok:boolean (legacy) also adds a timeline step on the right, timed when lab.js first saw it ok;
 //                checkOnly:true shows the row only on the right;
 //                storage:true marks a cookie/localStorage row: its value is folded into an expandable block with
-//                `summary` (e.g. 'assigned · 7 fields') as the visible line; "Hide cookies & storage" hides the row
+//                `summary` (e.g. 'assigned | 7 fields') as the visible line; "Hide cookies & storage" hides the row
 //     timeline(): optional, sync: [{ label, at, state, note?, order? }]  steps for the right-hand timeline.
 //                at = ms after navigation start (negative = happened on an earlier page/visit, null = not yet);
 //                state = 'done' | 'pending' | 'failed'. Done/failed steps are listed by time, pending ones in red at
@@ -170,6 +170,18 @@
             '<input id="identify-input" name="identify" placeholder="e.g. plan=growth, role=pm">' +
             '<button class="btn btn-primary" id="btn-identify" type="submit">Identify call</button>' +
           '</form>' +
+        '</div>' +
+        '<div class="action" id="action-login">' +
+          '<div class="action-text"><h3>Log in</h3><p>Sets the user ID with <code>setUserId()</code> (5 or more characters), then sends <code>Signed In</code>.</p></div>' +
+          '<form class="action-controls" id="login-form" autocomplete="off">' +
+            '<label class="visually-hidden" for="login-input">User ID</label>' +
+            '<input id="login-input" name="userId" placeholder="e.g. lab-user-001" minlength="5" required>' +
+            '<button class="btn btn-primary" id="btn-login" type="submit">Log in</button>' +
+          '</form>' +
+        '</div>' +
+        '<div class="action" id="action-logout">' +
+          '<div class="action-text"><h3>Log out</h3><p>Sends <code>Signed Out</code>, then calls <code>reset()</code>: no user ID and a new device ID.</p></div>' +
+          '<div class="action-controls"><button class="btn btn-primary" id="btn-logout">Log out</button></div>' +
         '</div>' +
         // Gives Guides & Surveys a user property straight into the engagement runtime (session only, no event),
         // e.g. for a survey's Pre-fill key. The Identify call card above is the analytics-SDK way.
@@ -413,7 +425,7 @@
         '<span class="tl-time">' + esc(when) + '</span>' +
         '<span class="tl-text">' + markup(s.label) + (s.note ? '<span class="tl-note">' + markup(s.note) + '</span>' : '') + '</span></li>';
     }).join('') +
-      '<li class="tl-foot">' + ups.filter(function (e) { return e.ok; }).length + '/' + ups.length + ' event uploads accepted · ' + (nFailed ? nFailed + ' failed request(s) to Amplitude' : 'no failed requests to Amplitude') + ' · times are ms after navigation start</li>';
+      '<li class="tl-foot">' + ups.filter(function (e) { return e.ok; }).length + '/' + ups.length + ' event uploads accepted | ' + (nFailed ? nFailed + ' failed request(s) to Amplitude' : 'no failed requests to Amplitude') + ' | times are ms after navigation start</li>';
   }
 
 
@@ -471,6 +483,20 @@
     var text = ($('identify-input').value || '').trim();
     var ops = { set: text ? parseProps(text) : {}, add: { lab_identify_count: 1 } };
     call('identify', '', ops, function () { return A.identify(ops); }).then(renderState);
+  });
+
+  // Log in: user ID first, so Signed In already carries it. Log out: Signed Out is sent (with the old IDs) before reset().
+  $('login-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var id = ($('login-input').value || '').trim();
+    if (id.length < 5) { $('login-input').focus(); return; } // Amplitude rejects IDs shorter than 5 characters (minIdLength)
+    call('setUserId', '', id, function () { return A.setUserId(id); })
+      .then(function () { return track('Signed In', {}); }).then(renderState);
+  });
+  on('btn-logout', function () {
+    track('Signed Out', {})
+      .then(function () { return call('reset', '', null, function () { return A.reset(); }); })
+      .then(function () { renderState(); refreshStatus(); });
   });
 
   $('prop-engagement-form').addEventListener('submit', function (e) {

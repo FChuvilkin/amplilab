@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AmpliLab | 1 user across 2 projects + Portfolio | page 2 → project 2</title>
+
+  <!-- Lab tooling, not Amplitude: network tap. Must load before any Amplitude script. -->
+  <script src="../shared/lab-early.js" data-lab></script>
+
+  <!-- ===== Amplitude wiring for this variant: PAGE 2 → PROJECT 2 ===== -->
+  <!-- Browser SDK 2.55.0 from the CDN (SRI hash from the official snippet in the npm package). -->
+  <script src="https://cdn.amplitude.com/libs/analytics-browser-2.55.0-min.js.gz" integrity="sha384-BQjEi5WurCnbK7SqjchZMOlIN4cNfu/5KFpuvk7aUmsLwsh/qfeAGR6/9jnk/LxD" crossorigin="anonymous"></script>
+  <script>
+    // Page 2 follows project 1's identity. Two instances:
+    //   1. 'project-1': project 1's key, identity only. Reads project 1's cookie AMP_8e524f0ad5 (or creates it when
+    //      the visitor starts on page 2). Sends nothing: no autocapture, no remote config, no diagnostics, no track().
+    //   2. default instance: project 2's key. Starts only after 'project-1' is ready, with its device ID and user ID.
+    // Session IDs are NOT synced yet (planned as a separate step).
+    var PROJECT_1_OPTIONS = {
+      instanceName: 'project-1',
+      serverZone: 'US',
+      autocapture: false,
+      remoteConfig: { fetchRemoteConfig: false },
+      enableDiagnostics: false
+    };
+    var PROJECT_2_OPTIONS = {
+      serverZone: 'US',
+      autocapture: { sessions: true, pageViews: false, attribution: false, formInteractions: false, fileDownloads: false, elementInteractions: false }
+      // deviceId and userId are added below, from the 'project-1' instance
+    };
+    window.amplitudeInitOptions = { 'project-1 (project 1 key, identity only)': PROJECT_1_OPTIONS, 'default (project 2 key)': PROJECT_2_OPTIONS };
+
+    window.project1 = amplitude.createInstance();
+    window.project1Ready = project1.init('8e524f0ad5116b193fbcf5ba1fee421b', PROJECT_1_OPTIONS).promise;
+    window.amplitudeReady = project1Ready.then(function () {
+      PROJECT_2_OPTIONS.deviceId = project1.getDeviceId();
+      if (project1.getUserId()) PROJECT_2_OPTIONS.userId = project1.getUserId();
+      return amplitude.init('77c33c06e2548b155b220f28272466f1', PROJECT_2_OPTIONS).promise;
+    }).then(function () {
+      // No user ID on project 1 (e.g. logged out on page 1) -> clear any old one project 2's own cookie still has.
+      if (amplitude.getUserId() !== project1.getUserId()) amplitude.setUserId(project1.getUserId());
+    });
+  </script>
+  <!-- ===== end of Amplitude wiring ===== -->
+
+  <!-- Lab tooling: adapter.js maps the shared page's actions onto this variant's SDK. -->
+  <script src="adapter.js" data-lab></script>
+  <script src="../registry.js" data-lab></script>
+  <link rel="stylesheet" href="../shared/lab.css">
+</head>
+<body data-lab-page="second">
+  <!-- The whole page is rendered by shared/lab.js, identical in every variant. -->
+  <script src="../shared/lab.js" data-lab></script>
+</body>
+</html>
