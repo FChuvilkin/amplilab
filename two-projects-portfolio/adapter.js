@@ -75,6 +75,24 @@
     setTimeout(function () { pending = false; document.dispatchEvent(new Event('lab:status')); }, 300);
   });
 
+  // Group calls this page sent (from the Wire log, so it shows what went out, not what the SDK remembers):
+  // [{ kind: '$identify' | '$groupidentify', groups, props, status }]
+  function groupCalls() {
+    var out = [];
+    requestsWithKey(KEY).forEach(function (e) {
+      var r = e.request;
+      if (!r || typeof r !== 'object' || !Array.isArray(r.events)) return;
+      r.events.forEach(function (ev) {
+        if (!ev || !ev.groups || !Object.keys(ev.groups).length) return;
+        out.push({ kind: ev.event_type, groups: ev.groups,
+          props: ev.event_type === '$groupidentify' ? ev.group_properties : (ev.user_properties || {}),
+          status: e.status, at: sinceNav(e.t) });
+      });
+    });
+    return out;
+  }
+  var GROUPS = 'Groups (Accounts): sent from this page to ' + (PAGE2 ? 'project 2' : 'project 1');
+
   var P1_GROUP = 'project-1 instance (project 1 key, identity only, sends nothing)';
   var P2_GROUP = 'Project 2: page 2\'s cookie (read only, for comparison)';
   var page = location.pathname.replace(/[^/]*$/, '');
@@ -100,6 +118,7 @@
         'Page 2 (' + page + 'page-2.html) sends to project 2. Before its own instance starts, an identity-only instance named project-1 (project 1\'s key, no autocapture, remote config and diagnostics off) reads ' + P1_COOKIE + ', or creates it when the visitor starts on page 2. Project 2\'s instance then starts with that device ID and user ID.',
         'Log in on page 2 sets the user ID on both instances; Log out resets project-1 first, then project 2, and gives project 2 the new device ID. On page 1, Log in / Log out touch only project 1; page 2 picks the change up on its next load.',
         'Same domain only: both pages share the cookie. Session IDs are not synced yet, so the two projects can show different session_ids.',
+        'Groups (Join group / Set group property) go to this page\'s project only. To test whether a Portfolio shows a group set in one project, join a group on one page and compare the projects in the Portfolio. Needs the Accounts add-on and the group type in each project.',
         'Check in DevTools → Network: page 2 must never send a request with project 1\'s key (' + P1_KEY + '). The timeline on the right checks this too.'
       ]
     },
@@ -146,6 +165,18 @@
       });
     },
 
+    // Accounts (groups): default instance only, so each page sets groups in its own project. Never on page 2's
+    // project-1 instance: setGroup() sends an $identify event, which would break "page 2 sends nothing to project 1".
+    setGroup: function (type, name) { return later(function () { return promiseOf(amp().setGroup(type, name)); }); },
+
+    groupIdentify: function (type, name, ops) {
+      return later(function () {
+        var id = new (amp().Identify)();
+        Object.keys(ops.set || {}).forEach(function (k) { id.set(k, ops.set[k]); });
+        return promiseOf(amp().groupIdentify(type, name, id));
+      });
+    },
+
     flush: function () { return later(function () { return promiseOf(amp().flush()); }); },
 
     ids: function () { var a = amp(); return { deviceId: a.getDeviceId(), sessionId: a.getSessionId(), userId: a.getUserId() }; },
@@ -169,6 +200,15 @@
         rows.push({ group: P2_GROUP, label: 'user_id', value: c2 ? c2.userId || '(none)' : '–' });
         rows.push(cookieRow(P2_GROUP, P2_COOKIE, 'project 2'));
       }
+      var gc = groupCalls();
+      var joins = gc.filter(function (c) { return c.kind === '$identify'; });
+      var gprops = gc.filter(function (c) { return c.kind === '$groupidentify'; });
+      rows.push({ group: GROUPS, label: 'Last setGroup()', value: joins.length
+        ? JSON.stringify(joins[joins.length - 1].groups) + ' | HTTP ' + (joins[joins.length - 1].status || 'pending')
+        : 'none on this page load (groups stay on the user in this project: Amplitude keeps them server-side)' });
+      rows.push({ group: GROUPS, label: 'Last groupIdentify()', value: gprops.length
+        ? JSON.stringify(gprops[gprops.length - 1].groups) + ' ' + JSON.stringify(gprops[gprops.length - 1].props) + ' | HTTP ' + (gprops[gprops.length - 1].status || 'pending')
+        : 'none on this page load' });
       return Promise.resolve(rows);
     },
 
