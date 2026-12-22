@@ -17,6 +17,10 @@
 //     setSessionUserProperties(props): optional, Guides & Surveys only: hands user properties to the engagement
 //                runtime for this session (no event). May return the runtime's user_properties afterwards.
 //                Without it, the "User property via Engagement SDK" button is disabled.
+//     setGroup(type, name): optional, Accounts: puts the current user in a group (SDK setGroup(): an $identify event
+//                with groups + $set). Without it, the "Join group" button is disabled.
+//     groupIdentify(type, name, { set }): optional, Accounts: sets group properties (SDK groupIdentify(): a
+//                $groupidentify event). Without it, the "Set group property" button is disabled.
 //     ids():     { deviceId, sessionId, userId },
 //     status():  Promise<[{ label, value, group?, ok?, checkOnly?, storage?, summary? }]>  product-specific state rows;
 //                group: heading the row is listed under on the left ('sdk' = the info.sdk group, which lab.js starts
@@ -194,6 +198,28 @@
           '</form>' +
           '<p class="action-result small muted" id="prop-engagement-result"></p>' +
         '</div>' +
+        // Accounts (groups): put the user in a group, then give that group properties. Group type + name are
+        // shared by both cards: the property card targets the group typed in the Join group card.
+        '<div class="action" id="action-group">' +
+          '<div class="action-text"><h3>Join group</h3><p>Calls <code>setGroup(type, name)</code>: sends <code>$identify</code> with <code>groups</code>, so the user belongs to that group (Accounts add-on).</p></div>' +
+          '<form class="action-controls" id="group-form" autocomplete="off">' +
+            '<label class="visually-hidden" for="group-type-input">Group type</label>' +
+            '<input id="group-type-input" name="groupType" value="company" placeholder="group type" required class="input-short">' +
+            '<label class="visually-hidden" for="group-name-input">Group name</label>' +
+            '<input id="group-name-input" name="groupName" placeholder="e.g. acme" required class="input-short">' +
+            '<button class="btn btn-primary" id="btn-set-group" type="submit"' + (A && A.setGroup ? '' : ' disabled title="Not wired in this variant"') + '>Join group</button>' +
+          '</form>' +
+          '<p class="action-result small muted" id="group-result"></p>' +
+        '</div>' +
+        '<div class="action" id="action-group-prop">' +
+          '<div class="action-text"><h3>Set group property</h3><p>Calls <code>groupIdentify()</code> for the group typed in Join group: sends <code>$groupidentify</code>. Type <code>key=value</code> pairs (comma separated).</p></div>' +
+          '<form class="action-controls" id="group-prop-form" autocomplete="off">' +
+            '<label class="visually-hidden" for="group-prop-input">Group properties input</label>' +
+            '<input id="group-prop-input" name="groupProperties" placeholder="e.g. plan=enterprise, seats=40">' +
+            '<button class="btn btn-primary" id="btn-group-identify" type="submit"' + (A && A.groupIdentify ? '' : ' disabled title="Not wired in this variant"') + '>Set group property</button>' +
+          '</form>' +
+          '<p class="action-result small muted" id="group-prop-result"></p>' +
+        '</div>' +
       '</div>' +
     '</section>';
 
@@ -239,7 +265,8 @@
       var n = evs.length, names = evs.map(function (ev) { return ev.event_type; });
       var gs = names.filter(function (x) { return /^\[Guides-Surveys\]/.test(x); }).length;
       why = 'Analytics: uploads ' + n + ' event' + (n === 1 ? '' : 's') + '.' +
-        (names.indexOf('$identify') !== -1 ? ' $identify sets user properties.' : '') +
+        (names.indexOf('$identify') !== -1 ? ' $identify sets user properties' + (evs.some(function (ev) { return ev.event_type === '$identify' && ev.groups; }) ? ' and puts the user in a group (setGroup).' : '.') : '') +
+        (names.indexOf('$groupidentify') !== -1 ? ' $groupidentify sets group properties.' : '') +
         (names.indexOf('session_start') !== -1 ? ' session_start opens a session.' : '') +
         (gs ? ' Guides & Surveys events ride along with yours.' : '');
     }
@@ -508,6 +535,33 @@
     var out = $('prop-engagement-result');
     when(A.setSessionUserProperties(props)).then(function (now) {
       out.textContent = 'Set at ' + time(Date.now()) + '. engagement user_properties now: ' + JSON.stringify(now == null ? props : now);
+    }, function (err) { out.textContent = 'Failed: ' + (err && err.message || err); });
+  });
+
+  function groupOf() {
+    var type = ($('group-type-input').value || '').trim(), name = ($('group-name-input').value || '').trim();
+    if (!type) { $('group-type-input').focus(); return null; }
+    if (!name) { $('group-name-input').focus(); return null; }
+    return { type: type, name: name };
+  }
+  $('group-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var g = groupOf(); if (!g || !A || !A.setGroup) return;
+    var out = $('group-result');
+    when(A.setGroup(g.type, g.name)).then(function () {
+      out.textContent = 'Joined ' + g.type + ' = ' + g.name + ' at ' + time(Date.now()) + '.';
+      renderState(); refreshStatus();
+    }, function (err) { out.textContent = 'Failed: ' + (err && err.message || err); });
+  });
+  $('group-prop-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var text = ($('group-prop-input').value || '').trim();
+    if (!text) { $('group-prop-input').focus(); return; }
+    var g = groupOf(); if (!g || !A || !A.groupIdentify) return;
+    var props = parseProps(text), out = $('group-prop-result');
+    when(A.groupIdentify(g.type, g.name, { set: props })).then(function () {
+      out.textContent = 'Set on ' + g.type + ' = ' + g.name + ' at ' + time(Date.now()) + ': ' + JSON.stringify(props);
+      refreshStatus();
     }, function (err) { out.textContent = 'Failed: ' + (err && err.message || err); });
   });
 
