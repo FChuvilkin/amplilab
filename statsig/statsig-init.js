@@ -42,5 +42,13 @@ window.labStatsig.showButtons = function () {
     environment: { tier: cfg.environment },
     plugins: plugins
   });
-  window.statsigReady = window.statsigClient.initializeAsync(); // fetches the gate and experiment values for this user
+
+  // Fetch the gate and experiment values for this user, but only once the page's HTML is ready. At that moment Auto
+  // Capture adds where the visitor came from (link or campaign) to the user. If a fetch is already running, the SDK then
+  // drops its answer with "User changed during update", and every gate stays OFF. Auto Capture started listening first
+  // (in the constructor above), so it is done by the time this runs.
+  window.statsigReady = new Promise(function (resolve) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', resolve);
+    else resolve();
+  }).then(function () { return window.statsigClient.initializeAsync(); });
 })(window.labStatsig);

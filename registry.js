@@ -1,7 +1,7 @@
 // Amplitude Implementation Lab: one entry per implementation variant.
 // Plain data, no tracking. The landing page (index.html) renders its cards from this list.
 // platform: 'statsig' for Statsig setups (their card shows only the Statsig icon); left out = Amplitude.
-// status: 'live' | 'draft' (page exists and opens, but no SDK or key yet) | 'planned' (no page yet).
+// status: 'live' | 'draft' (page exists and opens, but no SDK or key yet) | 'planned' (no page yet, not shown anywhere).
 // Browser API keys are public by design, so they are committed.
 window.LAB_REPO = 'https://github.com/FChuvilkin/amplilab';
 
@@ -102,7 +102,7 @@ window.LAB_REGISTRY = [
   {
     slug: 'statsig',
     platform: 'statsig',
-    title: 'Statsig implementation',
+    title: 'Statsig JS SDK Implementation',
     method: 'Statsig only, no Amplitude. The Statsig JavaScript SDK from the CDN, started by hand in <head>, with event logging, feature gates, experiments, Session Replay and Auto Capture.',
     bullets: [
       'Statsig only, no Amplitude',

@@ -18,7 +18,6 @@
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; margin-top: 18px; }
     .card { display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--line); border-radius: 16px; padding: 24px; transition: border-color .3s var(--ease), transform .3s var(--ease); }
     .card.live:hover { border-color: var(--ink-soft); transform: translateY(-2px); }
-    .card.planned { background: transparent; }
     .card h2 { font-size: 24px; line-height: 1.2; margin: 0 0 12px; }
     .card-status { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 12px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
     .card-status::before { content: ""; width: 8px; height: 8px; border-radius: 999px; background: var(--sage-3); }
@@ -68,7 +67,7 @@
 
   <main>
     <section class="hero">
-      <h1>Implement Amplitude, your way</h1>
+      <h1>Implement Amplitude &amp; Statsig, your way</h1>
     </section>
 
     <div class="grid" id="cards"></div>
@@ -86,23 +85,24 @@
       { key: 'feature-experiment', name: 'Feature Experiment' },
       { key: 'guides-surveys', name: 'Guides & Surveys' }
     ];
-    // Planned variants aren't built yet, so all their tiles are grey (the tooltip still says which products are planned).
+    // Drafts have no SDK connected yet, so all their tiles are grey.
     function productTiles(list, live) {
       return '<ul class="card-products">' + PRODUCTS.map(function (p) {
         var on = list.filter(function (x) { return x.indexOf(p.name) === 0; })[0];
-        var label = (on || p.name) + (on ? (live ? ': implemented' : ': planned') : ': not implemented');
+        var label = (on || p.name) + (on ? (live ? ': implemented' : ': not connected yet') : ': not implemented');
         return '<li class="p-' + p.key + (on && live ? '' : ' off') + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"></li>';
       }).join('') + '</ul>';
     }
     // One entry per platform that isn't Amplitude: its card shows this icon instead of the product tiles.
     var PLATFORM_ICONS = { statsig: { name: 'Statsig', src: 'shared/brand/statsig.svg' } };
     function platformIcon(p) { return '<ul class="card-products"><li class="platform" title="' + p.name + '"><img src="' + p.src + '" alt="' + p.name + '"></li></ul>'; }
-    var STATUS_ORDER = { live: 0, draft: 1, planned: 2 };
+    var STATUS_ORDER = { live: 0, draft: 1 };
     var STATUS_LABEL = { draft: 'not connected yet' };
     // Escapes text and turns `backticks` into <code>.
     function inlineCode(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>'); }
     function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-    document.getElementById('cards').innerHTML = window.LAB_REGISTRY.slice().sort(function (a, b) { return STATUS_ORDER[a.status] - STATUS_ORDER[b.status]; }).map(function (v) {
+    // Planned setups stay in registry.js but get no card.
+    document.getElementById('cards').innerHTML = window.LAB_REGISTRY.filter(function (v) { return v.status !== 'planned'; }).sort(function (a, b) { return STATUS_ORDER[a.status] - STATUS_ORDER[b.status]; }).map(function (v) {
       var live = v.status === 'live';
       var icon = PLATFORM_ICONS[v.platform];
       return '<article class="card ' + esc(v.status) + '" id="card-' + esc(v.slug) + '">' +
@@ -110,8 +110,7 @@
         '<h2>' + esc(v.title) + '</h2>' +
         (icon ? platformIcon(icon) : productTiles(v.products, live)) +
         '<ul class="card-bullets">' + (v.bullets || [v.method]).map(function (b) { return '<li>' + inlineCode(b) + '</li>'; }).join('') + '</ul>' +
-        (v.status === 'planned' ? '<span class="btn btn-secondary" aria-disabled="true">Not built yet</span>'
-          : v.pages ? '<div class="card-links">' + v.pages.map(function (p, i) {
+        (v.pages ? '<div class="card-links">' + v.pages.map(function (p, i) {
               return '<a class="btn btn-primary" id="open-' + esc(v.slug) + '-page-' + (i + 1) + '" href="' + esc(v.slug) + '/' + esc(p.href) + '">' + esc(p.label) + '</a>';
             }).join('') + '</div>'
           : '<a class="btn btn-primary" id="open-' + esc(v.slug) + '" href="' + esc(v.slug) + '/">Open ' + esc(v.slug) + ' →</a>') +
