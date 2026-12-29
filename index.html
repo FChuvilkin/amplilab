@@ -39,9 +39,10 @@
     .p-web-experiment { --i: url(shared/brand/products/web-experiment.svg); --c: #00A3A3; }
     .p-feature-experiment { --i: url(shared/brand/products/feature-experiment.svg); --c: #F28C28; }
     .p-guides-surveys { --i: url(shared/brand/products/guides-surveys.svg); --c: #E0457B; }
-    /* Statsig setups show only the Statsig icon (its own colours), never the Amplitude product tiles. */
-    .card-platform { display: flex; margin: 0 0 16px; }
-    .card-platform img { width: 44px; height: 44px; object-fit: contain; }
+    /* Statsig setups show only the Statsig icon (its own colours) in the first cell of the same grid, so it is exactly as big as a product tile. */
+    .card-products li.platform { background: none; }
+    .card-products li.platform::before { content: none; }
+    .card-products li.platform img { display: block; width: 100%; height: 100%; }
     .card-meta { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 20px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; }
     .card-meta dt { color: var(--ink-soft); font-weight: 500; }
     .card-meta dd { margin: 0; font-family: var(--font-mono); color: var(--ink); word-break: break-all; }
@@ -95,7 +96,7 @@
     }
     // One entry per platform that isn't Amplitude: its card shows this icon instead of the product tiles.
     var PLATFORM_ICONS = { statsig: { name: 'Statsig', src: 'shared/brand/statsig.svg' } };
-    function platformIcon(p) { return '<div class="card-platform"><img src="' + p.src + '" alt="' + p.name + '" title="' + p.name + '" width="44" height="44"></div>'; }
+    function platformIcon(p) { return '<ul class="card-products"><li class="platform" title="' + p.name + '"><img src="' + p.src + '" alt="' + p.name + '"></li></ul>'; }
     var STATUS_ORDER = { live: 0, draft: 1, planned: 2 };
     var STATUS_LABEL = { draft: 'not connected yet' };
     // Escapes text and turns `backticks` into <code>.
