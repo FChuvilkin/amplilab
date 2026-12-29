@@ -12,10 +12,19 @@
   var lastFetch = null;
   function fetched(d) {
     lastFetch = { success: !!(d && d.success), source: d && d.source, error: d && d.error, at: Math.round(performance.now()) };
+    applyBlueButtons();
+    cfg.showButtons();
     logConfiguredExposures();
     document.dispatchEvent(new Event('lab:status'));
   }
   var ready = window.statsigReady.then(fetched);
+
+  // Feature gate in use: ON turns the buttons blue (html.buttons-blue in shared/lab.css), OFF leaves them red. Runs after
+  // the first fetch and after every user change, because another user can get another answer. Reads without logging:
+  // logConfiguredExposures() logs the exposure, as this gate is also in cfg.gates.
+  function applyBlueButtons() {
+    document.documentElement.classList.toggle('buttons-blue', client.checkGate(cfg.blueButtonsGate, { disableExposureLog: true }));
+  }
 
   // One user change at a time: Statsig drops the first result if the user changes again while it is loading.
   var queue = ready;
@@ -100,13 +109,14 @@
         name: 'Statsig JavaScript SDK ' + VERSION,
         source: 'CDN: cdn.jsdelivr.net/npm/@statsig/js-client@' + VERSION + ', started in statsig-init.js'
       },
-      initOptions: { plugins: [].concat(cfg.sessionReplay ? ['StatsigSessionReplayPlugin'] : [], cfg.autoCapture ? ['StatsigAutoCapturePlugin'] : []) },
+      initOptions: { environment: { tier: cfg.environment }, plugins: [].concat(cfg.sessionReplay ? ['StatsigSessionReplayPlugin'] : [], cfg.autoCapture ? ['StatsigAutoCapturePlugin'] : []) },
       sources: ['statsig-init.js', 'adapter.js'],
       caveats: [
         'Identify, Log in and Log out send no event of their own. They change the user in the SDK, which fetches the gate and experiment values again for that user.',
         'After the first uploads, the SDK sends queued events about once a minute. This page calls flush() after each action, so you see them at once. Auto Capture and Session Replay events wait for the next upload.',
         'Log out keeps the stableID: Statsig treats it as the same device, now without a userID.',
         'Statsig does not remember the user between page loads. This page keeps it in localStorage (' + cfg.userStorageKey + ') and passes it in on every load.',
+        'The gate ' + cfg.blueButtonsGate + ' sets the button color: ON = blue, OFF = red. It is checked on page load and after Identify, Log in and Log out. After a change in the Statsig console, reload the page.',
         'A gate or experiment that does not exist gives OFF or no group, with the reason "Unrecognized".',
         'Session Replay and Auto Capture can be switched off in statsig-init.js. They also depend on the settings of the Statsig project.'
       ]
@@ -154,11 +164,13 @@
       if (!client || !lastFetch) return Promise.resolve([]);
       var h = client.getContextHandle(), v = h.values || {}, quiet = { disableExposureLog: true };
       var rows = [
+        { group: 'sdk', label: 'Environment', value: cfg.environment },
         { group: 'sdk', label: 'User properties', value: h.user.custom ? JSON.stringify(h.user.custom) : '(none)' },
         { group: 'sdk', label: 'Values from', value: String(lastFetch.source) + (lastFetch.success ? '' : ' | last fetch failed') }
       ];
       var gates = allNames('gates'), experiments = allNames('experiments');
       gates.forEach(function (n) { rows.push({ group: 'Feature gates', label: n, value: gateText(n, quiet) }); });
+      rows.push({ group: 'Feature gates', label: 'Button color', value: document.documentElement.classList.contains('buttons-blue') ? 'blue' : 'red' });
       if (!gates.length) rows.push({ group: 'Feature gates', label: 'Gates', value: 'none checked yet: type a name under Check gate' });
       experiments.forEach(function (n) { rows.push({ group: 'Experiments', label: n, value: experimentText(n, quiet) }); });
       if (!experiments.length) rows.push({ group: 'Experiments', label: 'Experiments', value: 'none read yet: type a name under Get experiment' });

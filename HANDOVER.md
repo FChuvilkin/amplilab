@@ -107,7 +107,7 @@ An "implementation lab": identical pages, each wired to Amplitude differently, e
 - Style rule from Fedor: no "·" separators anywhere; use " | " or a space.
 
 ## Statsig setup (page built and SDK wired 2026-12-29)
-- `statsig/`, "Statsig implementation": Statsig only. Statsig project "awora", Client key in `statsig/statsig-init.js` (public by design).
+- `statsig/`, "Statsig implementation": Statsig only. Statsig project "Lab Statsig Implementation", Client key in `statsig/statsig-init.js` (public by design).
 - SDK: `@statsig/js-client` 3.33.9 from jsDelivr, the bundle with Session Replay and Auto Capture, pinned with SRI. To upgrade, change the version and the `integrity` hash in both HTML files (how to compute it: [docs](https://docs.statsig.com/client/html-snippet)) and `VERSION` in `adapter.js`.
 - `statsig-init.js` is the one place to change things: `sessionReplay` / `autoCapture` switches, and `gates` / `experiments` (names read on every page load, which logs exposures). Names typed under Check gate / Get experiment are remembered per browser (`amplilab.statsig.names`).
 - User: Statsig does not persist the user, so the page keeps it in localStorage `amplilab.statsig.user` and passes it in on load. Log out sets an empty user; the stableID stays.
@@ -117,7 +117,9 @@ An "implementation lab": identical pages, each wired to Amplitude differently, e
 - `info.platform: 'statsig'` picks the Statsig copy, ID names and action cards in `shared/lab.js`. Engagement SDK and group cards are Amplitude-only; Check gate and Get experiment are Statsig-only.
 - Icon `shared/brand/statsig.svg` = Statsig's own site icon, unchanged, from https://www.statsig.com/images/favicons/favicon.svg.
 - Fedor creates gates and experiments by hand to learn the platform: don't create or change them through the Statsig MCP.
-- Next: test with Fedor's first gate and add its name to `gates`; confirm the events in the Statsig console.
+- No flicker: `statsig-init.js` hides the buttons (`buttons-waiting` on `<html>`) until the gate has answered, 1 second at most. If Statsig is slower, the buttons show red first.
+- Environment: `statsig-init.js` sends the tier `development` from localhost and `production` from anywhere else ([docs](https://docs.statsig.com/client/javascript-sdk)). Without a tier, Statsig counts the traffic as production.
+- First gate: `Change_buttons_to_blue` (unit: stableID, rule 50/50 for everyone, so each browser keeps its color). ON = blue buttons, OFF = red. `applyBlueButtons()` in `adapter.js` sets the class `buttons-blue` on `<html>` after the first fetch and after every user change; the color is in `shared/lab.css`.
 
 ## Next steps, in order
 1. **Finish verifying the publish** in the Amplitude UI: check that a replay plays; create a Web Experiment targeting `https://fchuvilkin.github.io/amplilab/unified-sdk/` (e.g. edit `#btn-track-event` text) and confirm `$exposure` arrives in the Wire log.
