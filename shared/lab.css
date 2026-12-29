@@ -67,6 +67,9 @@ main { max-width: 1260px; margin: 0 auto; padding: 32px 24px 64px; }
 .meta dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 #variant-products { display: flex; flex-wrap: wrap; gap: 8px; }
 .meta-title { font-family: var(--font-serif); font-size: 30px; line-height: 1.2; }
+.meta-icon { width: 32px; height: 32px; object-fit: contain; }
+.notice { margin: 16px 0 0; padding: 14px 24px; background: var(--paper); border: 1px solid var(--rust); border-radius: 16px; font-size: 15px; }
+.notice b { font-weight: 600; color: var(--rust); }
 .meta-desc { margin: 0; max-width: 80ch; font-size: 15px; line-height: 1.55; }
 .badge { display: inline-flex; align-items: center; font-size: 13px; font-weight: 500; padding: 4px 12px; border-radius: 999px; background: var(--cream); color: var(--ink); }
 /* products you can click to highlight (see "product focus" in lab.js) */

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AmpliLab | Statsig implementation</title>
+
+  <!-- Lab tooling, not Statsig: network tap. Must load before any SDK. -->
+  <script src="../shared/lab-early.js" data-lab></script>
+
+  <!-- ===== Statsig wiring for this variant ===== -->
+  <!-- Not connected yet: no SDK, no key, nothing is sent. The Statsig SDK goes here. -->
+  <!-- ===== end of Statsig wiring ===== -->
+
+  <!-- Lab tooling: adapter.js maps the shared page's actions onto this variant's SDK. -->
+  <script src="adapter.js" data-lab></script>
+  <script src="../registry.js" data-lab></script>
+  <link rel="stylesheet" href="../shared/lab.css">
+</head>
+<body data-lab-page="home">
+  <!-- The whole page is rendered by shared/lab.js. -->
+  <script src="../shared/lab.js" data-lab></script>
+</body>
+</html>
