@@ -72,6 +72,7 @@ main { max-width: 1260px; margin: 0 auto; padding: 32px 24px 64px; }
 .notice b { font-weight: 600; color: var(--rust); }
 .meta-desc { margin: 0; max-width: 80ch; font-size: 15px; line-height: 1.55; }
 .badge { display: inline-flex; align-items: center; font-size: 13px; font-weight: 500; padding: 4px 12px; border-radius: 999px; background: var(--cream); color: var(--ink); }
+.badge-icon { width: 16px; height: 16px; margin-right: 6px; }
 /* products you can click to highlight (see "product focus" in lab.js) */
 .badge-btn { border: 1px solid transparent; font-family: var(--font-sans); cursor: pointer; transition: background-color .3s var(--ease), color .3s var(--ease), border-color .3s var(--ease); }
 .badge-btn::before { content: ""; width: 7px; height: 7px; margin-right: 7px; border-radius: 999px; background: var(--sage); }

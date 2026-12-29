@@ -67,6 +67,24 @@
     var g = client.getFeatureGate(name, options);
     return (g.value ? 'ON' : 'OFF') + ' | rule: ' + (g.ruleID || '(none)') + ' | ' + g.details.reason;
   }
+  // Names are shown without underscores; the code and the calls to Statsig keep the real name.
+  function pretty(name) { return name.replace(/_/g, ' '); }
+  // Did the fetch work, and what did this user get? An OFF gate is a normal answer, not a failure.
+  function fetchStep() {
+    if (!lastFetch) return { order: 40, label: 'Gate and experiment values received', at: null, state: 'pending' };
+    if (!lastFetch.success) return {
+      order: 40, label: 'Gate and experiment values not received', at: lastFetch.at, state: 'failed',
+      note: (lastFetch.source === 'Cache' ? 'Using the last values saved in this browser' : 'No saved values either, so gates count as OFF for now. This is not a real OFF from Statsig')
+        + ' | ' + String(lastFetch.error || 'no answer from Statsig')
+    };
+    return {
+      order: 40, label: 'Gate and experiment values received', at: lastFetch.at, state: 'done',
+      note: cfg.gates.map(function (n) {
+        var g = client.getFeatureGate(n, { disableExposureLog: true });
+        return pretty(n) + ': ' + (/Unrecognized/.test(g.details.reason) ? 'not in the answer, check the gate in Statsig' : 'this user is in the ' + (g.value ? 'ON' : 'OFF') + ' group');
+      }).join(' | ')
+    };
+  }
   function experimentText(name, options) {
     var x = client.getExperiment(name, options);
     return 'group: ' + (x.groupName || '(none)') + ' | values: ' + JSON.stringify(x.value) + ' | ' + x.details.reason;
@@ -100,7 +118,7 @@
     info: {
       slug: 'statsig',
       platform: 'statsig',
-      title: 'Statsig implementation',
+      title: 'Statsig JS SDK Implementation',
       products: ['Event logging', 'Feature Gates', 'Experiments']
         .concat(cfg.sessionReplay ? ['Session Replay'] : [], cfg.autoCapture ? ['Auto Capture'] : []),
       apiKey: cfg.key,
@@ -169,10 +187,10 @@
         { group: 'sdk', label: 'Values from', value: String(lastFetch.source) + (lastFetch.success ? '' : ' | last fetch failed') }
       ];
       var gates = allNames('gates'), experiments = allNames('experiments');
-      gates.forEach(function (n) { rows.push({ group: 'Feature gates', label: n, value: gateText(n, quiet) }); });
+      gates.forEach(function (n) { rows.push({ group: 'Feature gates', label: pretty(n), value: gateText(n, quiet) }); });
       rows.push({ group: 'Feature gates', label: 'Button color', value: document.documentElement.classList.contains('buttons-blue') ? 'blue' : 'red' });
       if (!gates.length) rows.push({ group: 'Feature gates', label: 'Gates', value: 'none checked yet: type a name under Check gate' });
-      experiments.forEach(function (n) { rows.push({ group: 'Experiments', label: n, value: experimentText(n, quiet) }); });
+      experiments.forEach(function (n) { rows.push({ group: 'Experiments', label: pretty(n), value: experimentText(n, quiet) }); });
       if (!experiments.length) rows.push({ group: 'Experiments', label: 'Experiments', value: 'none read yet: type a name under Get experiment' });
       rows.push({ group: 'Session Replay and Auto Capture', label: 'Session Replay', value: !cfg.sessionReplay ? 'off in statsig-init.js'
         : !lastFetch.success ? 'unknown: no answer from Statsig'
@@ -187,9 +205,7 @@
       var steps = [
         client ? { order: 10, label: 'Statsig script loaded', at: js ? Math.round(js.responseEnd) : null, state: 'done' }
           : { order: 10, label: 'Statsig script loaded', at: null, state: 'failed', note: 'blocked or unreachable' },
-        lastFetch
-          ? { order: 40, label: 'Gate and experiment values fetched for the current user', at: lastFetch.at, state: lastFetch.success ? 'done' : 'failed', note: lastFetch.success ? null : String(lastFetch.error || 'no answer from Statsig') }
-          : { order: 40, label: 'Gate and experiment values fetched for the current user', at: null, state: 'pending' }
+        fetchStep()
       ];
       if (cfg.autoCapture) steps.push(wireStep(100, 'First Auto Capture event accepted', isAuto));
       if (cfg.sessionReplay) steps.push(wireStep(110, 'First Session Replay upload accepted', isReplay));

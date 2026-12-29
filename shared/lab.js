@@ -65,6 +65,9 @@
     statsig: {
       name: 'Statsig', ids: { device: 'stableID', session: 'sessionID', user: 'userID' },
       icon: '../shared/brand/statsig.svg',
+      // Statsig's product icons, from the statsig.com menu. Event logging and Auto Capture use icons from the console's
+      // sidebar (Fedor's choice); auto-capture.svg is redrawn from it.
+      productIcons: { 'Event logging': 'event-logging', 'Auto Capture': 'auto-capture', 'Feature Gates': 'feature-gates', 'Experiments': 'experiments', 'Session Replay': 'session-replay' },
       wire: 'requests to Statsig, decoded, with what each one does',
       track: 'Sends <code>Lab Simple Event</code> with <code>logEvent()</code>.',
       identify: 'Sets user properties with <code>updateUserAsync()</code>. Type <code>key=value</code> pairs (comma separated) or plain text, which is sent as <code>lab_input</code>.',
@@ -145,7 +148,7 @@
   var versions = Object.keys(info.versions || {}).map(function (k) { return '<span class="ver"' + pAttr(k) + '>' + esc(k) + ' <b>' + esc(info.versions[k]) + '</b></span>'; }).join('');
   function productBadge(p) {
     var def = PRODUCTS[p];
-    if (!def) return '<span class="badge">' + esc(p) + '</span>';
+    if (!def) return '<span class="badge">' + (P.productIcons && P.productIcons[p] ? '<img class="badge-icon" src="../shared/brand/statsig/' + P.productIcons[p] + '.svg" alt="" width="16" height="16">' : '') + esc(p) + '</span>';
     return '<button type="button" class="badge badge-btn" id="product-' + def.key + '" data-product="' + def.key + '" aria-pressed="false" title="Highlight everything on this page that relates to ' + esc(p) + '">' + esc(p) + '</button>';
   }
 
