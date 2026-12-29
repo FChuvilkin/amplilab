@@ -21,6 +21,8 @@
 //                with groups + $set). Without it, the "Join group" button is disabled.
 //     groupIdentify(type, name, { set }): optional, Accounts: sets group properties (SDK groupIdentify(): a
 //                $groupidentify event). Without it, the "Set group property" button is disabled.
+//     checkGate(name), getExperiment(name): Statsig only: read a gate / experiment (logs an exposure). Return a promise of
+//                the text to show under the button.
 //     ids():     { deviceId, sessionId, userId },
 //     status():  Promise<[{ label, value, group?, ok?, checkOnly?, storage?, summary? }]>  product-specific state rows;
 //                group: heading the row is listed under on the left ('sdk' = the info.sdk group, which lab.js starts
@@ -57,7 +59,8 @@
       identify: 'Sets user properties. Type <code>key=value</code> pairs (comma separated) or plain text, which is sent as <code>lab_input</code>.',
       login: 'Sets the user ID with <code>setUserId()</code> (5 or more characters), then sends <code>Signed In</code>.',
       logout: 'Sends <code>Signed Out</code>, then calls <code>reset()</code>: no user ID and a new device ID.',
-      amplitudeOnlyActions: true // Engagement SDK and groups cards
+      amplitudeOnlyActions: true, // Engagement SDK and groups cards
+      replayWorkers: true // Session Replay uploads come from a Web Worker: they get their own log filter
     },
     statsig: {
       name: 'Statsig', ids: { device: 'stableID', session: 'sessionID', user: 'userID' },
@@ -66,8 +69,11 @@
       track: 'Sends <code>Lab Simple Event</code> with <code>logEvent()</code>.',
       identify: 'Sets user properties with <code>updateUserAsync()</code>. Type <code>key=value</code> pairs (comma separated) or plain text, which is sent as <code>lab_input</code>.',
       login: 'Sets the <code>userID</code> with <code>updateUserAsync()</code> (5 or more characters), then sends <code>Signed In</code>.',
-      logout: 'Sends <code>Signed Out</code>, then calls <code>updateUserAsync()</code> without a <code>userID</code>.',
-      amplitudeOnlyActions: false
+      logout: 'Sends <code>Signed Out</code>, then calls <code>updateUserAsync()</code> with an empty user: no <code>userID</code> or properties. The <code>stableID</code> stays the same.',
+      amplitudeOnlyActions: false,
+      // Statsig's recorder skips elements with this class. Without it, Session Replay records the Wire log, which shows
+      // the recordings it uploads: each upload then contains the previous ones, and they grow until Statsig answers 413.
+      replayBlockClass: 'rr-block'
     }
   };
   var P = PLATFORMS[info.platform] || PLATFORMS.amplitude;
@@ -83,7 +89,9 @@
   function pretty(v) { return typeof v === 'string' ? v : JSON.stringify(v, null, 2); }
   function time(t) { var d = new Date(t); return d.toLocaleTimeString([], { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0'); }
   function when(p) { return p && typeof p.then === 'function' ? p : Promise.resolve(p); }
-  function eventsOf(entry) { var r = entry.request; return r && typeof r === 'object' && Array.isArray(r.events) ? r.events.filter(function (ev) { return ev && typeof ev === 'object' && ev.event_type; }) : []; } // analytics events only (Session Replay uploads carry raw replay chunks)
+  function eventsOf(entry) { var r = entry.request;
+    if (r && typeof r === 'object' && Array.isArray(r.events) && r.events[0] && r.events[0].eventName) return r.events.map(function (ev) { return { event_type: ev.eventName }; }); // Statsig
+    return r && typeof r === 'object' && Array.isArray(r.events) ? r.events.filter(function (ev) { return ev && typeof ev === 'object' && ev.event_type; }) : []; } // analytics events only (Session Replay uploads carry raw replay chunks)
   function pathOf(url) { try { var u = new URL(url); return u.host + u.pathname; } catch (e) { return url; } }
 
   // ---------- product focus ----------
@@ -250,6 +258,25 @@
           '</form>' +
           '<p class="action-result small muted" id="group-prop-result"></p>' +
         '</div>' : '') +
+        (info.platform === 'statsig' ?
+        '<div class="action" id="action-gate">' +
+          '<div class="action-text"><h3>Check gate</h3><p>Calls <code>checkGate(name)</code> for the current user and logs an exposure. The gate then stays listed in Live state.</p></div>' +
+          '<form class="action-controls" id="gate-form" autocomplete="off">' +
+            '<label class="visually-hidden" for="gate-input">Gate name</label>' +
+            '<input id="gate-input" name="gate" placeholder="gate name" required>' +
+            '<button class="btn btn-primary" id="btn-check-gate" type="submit"' + offAttr + '>Check gate</button>' +
+          '</form>' +
+          '<p class="action-result small muted" id="gate-result"></p>' +
+        '</div>' +
+        '<div class="action" id="action-experiment">' +
+          '<div class="action-text"><h3>Get experiment</h3><p>Calls <code>getExperiment(name)</code>: shows the group and values this user gets, and logs an exposure.</p></div>' +
+          '<form class="action-controls" id="experiment-form" autocomplete="off">' +
+            '<label class="visually-hidden" for="experiment-input">Experiment name</label>' +
+            '<input id="experiment-input" name="experiment" placeholder="experiment name" required>' +
+            '<button class="btn btn-primary" id="btn-get-experiment" type="submit"' + offAttr + '>Get experiment</button>' +
+          '</form>' +
+          '<p class="action-result small muted" id="experiment-result"></p>' +
+        '</div>' : '') +
       '</div>' +
     '</section>';
 
@@ -268,11 +295,11 @@
     '<section class="panel" id="log-panel">' +
       sectionHead('03', 'Log',
         '<span class="strip-spacer"></span>' +
-        '<label class="log-toggle"><input type="checkbox" id="log-show-workers"> Show Session Replay Workers</label>' +
+        (P.replayWorkers ? '<label class="log-toggle"><input type="checkbox" id="log-show-workers"> Show Session Replay Workers</label>' : '') +
         '<button class="btn btn-small btn-secondary" id="log-clear">Clear view</button>' +
         '<button class="btn btn-small btn-secondary" id="log-export">Export JSON</button>') +
       '<div class="log-cols">' +
-        '<div><h3>Wire <span class="small muted">' + P.wire + '</span></h3><div id="log-wire" class="log"></div>' +
+        '<div><h3>Wire <span class="small muted">' + P.wire + '</span></h3><div id="log-wire" class="log' + (P.replayBlockClass ? ' ' + P.replayBlockClass : '') + '"></div>' +
         '</div>' +
       '</div>' +
     '</section>';
@@ -291,7 +318,8 @@
   function explain(e) {
     var u; try { u = new URL(e.url); } catch (x) { u = { host: '', pathname: e.url, searchParams: { get: function () { return null; } } }; }
     var h = u.host, path = u.pathname, evs = eventsOf(e), why;
-    if (/^api2?\.(eu\.)?amplitude\.com$/.test(h) && /\/(2\/httpapi|batch)$/.test(path)) {
+    if (P === PLATFORMS.statsig) why = explainStatsig(h, path, evs);
+    else if (/^api2?\.(eu\.)?amplitude\.com$/.test(h) && /\/(2\/httpapi|batch)$/.test(path)) {
       var n = evs.length, names = evs.map(function (ev) { return ev.event_type; });
       var gs = names.filter(function (x) { return /^\[Guides-Surveys\]/.test(x); }).length;
       why = 'Analytics: uploads ' + n + ' event' + (n === 1 ? '' : 's') + '.' +
@@ -315,6 +343,20 @@
     if (e.status === 0) why += ' Failed: no response.';
     else if (e.status >= 400) why += ' Failed with HTTP ' + e.status + '.';
     return why;
+  }
+
+  function explainStatsig(h, path, evs) {
+    if (/\/initialize$/.test(path)) return 'Statsig: fetches the gate and experiment values for the current user.';
+    if (/\/rgstr/.test(path)) {
+      var n = evs.length, has = function (s) { return evs.some(function (ev) { return ev.event_type.indexOf(s) === 0; }); };
+      return 'Statsig: uploads ' + n + ' event' + (n === 1 ? '' : 's') + '.' +
+        (has('statsig::session_recording') ? ' Includes a chunk of the Session Replay recording.' : '') +
+        (has('auto_capture::') ? ' auto_capture:: events come from Auto Capture.' : '') +
+        (evs.some(function (ev) { return /_exposure$/.test(ev.event_type); }) ? ' Exposures record which gate or experiment value the user got.' : '');
+    }
+    if (/exception$/.test(path)) return 'Statsig: the SDK reports an error in itself.';
+    if (h === 'cloudflare-dns.com') return 'Statsig: looks up a fallback address, because a request to Statsig failed.';
+    return 'Request to Statsig (no explanation yet for ' + h + path + ').';
   }
 
   // Request/response bodies are only marked up when they are small enough to scan cheaply (Session Replay chunks are not).
@@ -355,7 +397,7 @@
       '<span class="wl-why" title="' + esc(why) + '"><span class="wl-why-text">' + markup(why) + '</span></span>' +
       '</summary><div class="wl-body">' +
       '<div class="small muted">' + markup(e.url) + '</div>' +
-      (e.request != null && e.request !== '' ? '<div class="small">request' + (e.requestEncoding === 'gzip' ? ' (gzip, decoded)' : '') + '</div><pre>' + bodyHtml(e.request) + '</pre>' : '') +
+      (e.request != null && e.request !== '' ? '<div class="small">request' + (/gzip|encoded/.test(e.requestEncoding || '') ? ' (' + e.requestEncoding + ', decoded)' : '') + '</div><pre>' + bodyHtml(e.request) + '</pre>' : '') +
       '<div class="small">response</div><pre>' + bodyHtml(e.response) + '</pre>' +
       '</div></details>';
     var node = tmp.firstChild;
@@ -390,7 +432,7 @@
     });
     if (follow) box.scrollTop = box.scrollHeight;
   }
-  $('log-show-workers').addEventListener('change', renderWire);
+  if ($('log-show-workers')) $('log-show-workers').addEventListener('change', renderWire);
   $('log-wire').addEventListener('toggle', function (ev) {
     var s = ev.target.getAttribute && ev.target.getAttribute('data-seq');
     if (s) openWire[s] = ev.target.open;
@@ -567,6 +609,21 @@
       out.textContent = 'Set at ' + time(Date.now()) + '. engagement user_properties now: ' + JSON.stringify(now == null ? props : now);
     }, function (err) { out.textContent = 'Failed: ' + (err && err.message || err); });
   });
+
+  // Statsig: gate and experiment cards.
+  function onRead(kind, method) {
+    var form = $(kind + '-form'); if (!form) return;
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var name = ($(kind + '-input').value || '').trim(), out = $(kind + '-result');
+      if (!name) { $(kind + '-input').focus(); return; }
+      if (!A || OFF || !A[method]) return;
+      when(A[method](name)).then(function (text) { out.textContent = name + ' at ' + time(Date.now()) + ': ' + text; refreshStatus(); },
+        function (err) { out.textContent = 'Failed: ' + (err && err.message || err); });
+    });
+  }
+  onRead('gate', 'checkGate');
+  onRead('experiment', 'getExperiment');
 
   function groupOf() {
     var type = ($('group-type-input').value || '').trim(), name = ($('group-name-input').value || '').trim();

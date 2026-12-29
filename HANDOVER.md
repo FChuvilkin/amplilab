@@ -106,11 +106,20 @@ An "implementation lab": identical pages, each wired to Amplitude differently, e
 - Cards (2026-12-12): live/planned label at the top (kept); the description is 2 to 3 short bullets from the registry's `bullets` (backticks render as code chips; falls back to `method`). Planned cards show all tiles grey. Every card button (red and "Not built yet") spans the card width. The variant pages still show `method` as their Description.
 - Style rule from Fedor: no "·" separators anywhere; use " | " or a space.
 
-## Statsig setup (page built 2026-12-29)
-- `statsig/`, "Statsig implementation": page only. No SDK, no key, nothing sent. `status: 'draft'` in the registry, `connected: false` in the adapter; the page says so and its actions are disabled.
-- `info.platform: 'statsig'` picks the Statsig copy, ID names and action cards in `shared/lab.js`; the Engagement SDK and group cards are Amplitude-only and not rendered.
+## Statsig setup (page built and SDK wired 2026-12-29)
+- `statsig/`, "Statsig implementation": Statsig only. Statsig project "Lab Statsig Implementation", Client key in `statsig/statsig-init.js` (public by design).
+- SDK: `@statsig/js-client` 3.33.9 from jsDelivr, the bundle with Session Replay and Auto Capture, pinned with SRI. To upgrade, change the version and the `integrity` hash in both HTML files (how to compute it: [docs](https://docs.statsig.com/client/html-snippet)) and `VERSION` in `adapter.js`.
+- `statsig-init.js` is the one place to change things: `sessionReplay` / `autoCapture` switches, and `gates` / `experiments` (names read on every page load, which logs exposures). Names typed under Check gate / Get experiment are remembered per browser (`amplilab.statsig.names`).
+- User: Statsig does not persist the user, so the page keeps it in localStorage `amplilab.statsig.user` and passes it in on load. Log out sets an empty user; the stableID stays.
+- Events: after the first uploads the SDK sends its queue about once a minute (observed, and `FlushInterval.js` in `@statsig/client-core`), so the adapter calls `flush()` after each action. Live state reads gates and experiments with `disableExposureLog`, so displaying them logs nothing.
+- The Wire log has the class `rr-block` on Statsig pages, so Session Replay skips it. Without that, replay records its own uploads and they grow until Statsig answers 413 and drops events (observed 2026-12-29).
+- `shared/lab-early.js` also records Statsig's hosts and decodes its request bodies (`se=1`: base64, reversed; `gz=1`: gzip). `explainStatsig()` in `shared/lab.js` explains them.
+- `info.platform: 'statsig'` picks the Statsig copy, ID names and action cards in `shared/lab.js`. Engagement SDK and group cards are Amplitude-only; Check gate and Get experiment are Statsig-only.
 - Icon `shared/brand/statsig.svg` = Statsig's own site icon, unchanged, from https://www.statsig.com/images/favicons/favicon.svg.
-- Next: Fedor connects the Statsig MCP, then add the SDK, implement the adapter, and extend `shared/lab-early.js` (it records only `*.amplitude.com`) and `explain()` to Statsig's hosts. The method names in the action copy come from the [JS SDK docs](https://docs.statsig.com/client/javascript-sdk); check them again when wiring.
+- Fedor creates gates and experiments by hand to learn the platform: don't create or change them through the Statsig MCP.
+- No flicker: `statsig-init.js` hides the buttons (`buttons-waiting` on `<html>`) until the gate has answered, 1 second at most. If Statsig is slower, the buttons show red first.
+- Environment: `statsig-init.js` sends the tier `development` from localhost and `production` from anywhere else ([docs](https://docs.statsig.com/client/javascript-sdk)). Without a tier, Statsig counts the traffic as production.
+- First gate: `Change_buttons_to_blue` (unit: stableID, rule 50/50 for everyone, so each browser keeps its color). ON = blue buttons, OFF = red. `applyBlueButtons()` in `adapter.js` sets the class `buttons-blue` on `<html>` after the first fetch and after every user change; the color is in `shared/lab.css`.
 
 ## Next steps, in order
 1. **Finish verifying the publish** in the Amplitude UI: check that a replay plays; create a Web Experiment targeting `https://fchuvilkin.github.io/amplilab/unified-sdk/` (e.g. edit `#btn-track-event` text) and confirm `$exposure` arrives in the Wire log.

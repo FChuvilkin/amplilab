@@ -98,6 +98,11 @@ mark.hl { background: none; color: inherit; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid transparent; border-radius: 999px; padding: 11px 22px; font: 500 15px/1.2 var(--font-sans); cursor: pointer; text-decoration: none; white-space: nowrap; transition: background-color .3s var(--ease), color .3s var(--ease), border-color .3s var(--ease); }
 .btn-primary { background: var(--rust); color: var(--paper); }
 .btn-primary:hover { background: var(--rust-2); }
+/* Statsig setup only: hidden until the gate has answered (statsig/statsig-init.js) */
+.buttons-waiting .btn-primary { visibility: hidden; transition: none; }
+/* Statsig setup only: set by statsig/adapter.js when the feature gate Change_buttons_to_blue is ON */
+.buttons-blue .btn-primary { background: #2f6db5; }
+.buttons-blue .btn-primary:hover { background: #4a83c6; }
 .btn-secondary { background: transparent; color: var(--ink); border-color: var(--line); }
 .btn-secondary:hover { border-color: var(--ink); }
 .btn-small { padding: 7px 14px; font-size: 13px; }
