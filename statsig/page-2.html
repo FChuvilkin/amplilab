@@ -9,7 +9,10 @@
   <script src="../shared/lab-early.js" data-lab></script>
 
   <!-- ===== Statsig wiring for this variant ===== -->
-  <!-- Not connected yet: no SDK, no key, nothing is sent. The Statsig SDK goes here. -->
+  <!-- Statsig JavaScript SDK 3.33.9 with Session Replay and Auto Capture, pinned with its SRI hash. -->
+  <script src="https://cdn.jsdelivr.net/npm/@statsig/js-client@3.33.9/build/statsig-js-client+session-replay+web-analytics.min.js" integrity="sha384-7H0DZJQAuzpzo1UDXnnaRfqXJKvubnqMq4heswnOPOrGFXWtdDYJpAxsGG70/VPW" crossorigin="anonymous"></script>
+  <!-- Client key, user, Session Replay / Auto Capture switches, gate and experiment names. -->
+  <script src="statsig-init.js"></script>
   <!-- ===== end of Statsig wiring ===== -->
 
   <!-- Lab tooling: adapter.js maps the shared page's actions onto this variant's SDK. -->

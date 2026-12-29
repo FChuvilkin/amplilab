@@ -1,7 +1,7 @@
 // AmpliLab tooling, NOT part of any Amplitude wiring.
 // Load this FIRST in <head>, before any Amplitude script, so the network tap is in place
 // before the SDK grabs fetch / XMLHttpRequest / sendBeacon.
-// It records every request to *.amplitude.com made from the page or from its Web Workers (Session Replay uploads), decodes the payload
+// It records every request to *.amplitude.com (and to Statsig's hosts, used only by the Statsig setup) made from the page or from its Web Workers (Session Replay uploads), decodes the payload
 // (including gzip bodies) and the response, and hands them to shared/lab.js via the 'lab:net' event.
 // Limitation: module workers and requests made by service workers are not covered.
 (function () {
@@ -11,8 +11,16 @@
   var entries = [];
   var seq = 0;
 
-  function isAmplitude(url) {
-    try { return /(^|\.)amplitude\.com$/.test(new URL(url, location.href).hostname); } catch (e) { return false; }
+  // Statsig's API hosts: https://docs.statsig.com/infrastructure/statsig_domains (they change now and then).
+  var HOSTS = /(^|\.)(amplitude\.com|statsig\.com|featuregates\.org|statsigapi\.net|statsigcdn\.com|featureassets\.org|assetsconfigcdn\.org|prodregistryv2\.org|beyondwickedmapping\.org|cloudflare-dns\.com)$/;
+  function isTapped(url) {
+    try { return HOSTS.test(new URL(url, location.href).hostname); } catch (e) { return false; }
+  }
+
+  // Statsig encodes some request bodies (se=1 in the URL): base64, then reversed.
+  function decodeStatsig(url, d) {
+    if (!/[?&]se=1(&|$)/.test(url)) return d;
+    try { return { text: atob(d.text.split('').reverse().join('')), encoding: d.encoding === 'gzip' ? 'gzip, encoded' : 'encoded' }; } catch (e) { return d; }
   }
 
   function bytesOf(body) {
@@ -58,6 +66,7 @@
     };
     entries.push(entry);
     var bodyDone = decodeBody(body).then(function (d) {
+      d = decodeStatsig(entry.url, d);
       entry.request = tryJson(d.text); if (entry.request === undefined) entry.request = d.text;
       entry.requestEncoding = d.encoding;
     });
@@ -76,7 +85,7 @@
   if (origFetch) {
     window.fetch = function (input, init) {
       var url = typeof input === 'string' ? input : (input && input.url) || String(input);
-      if (!isAmplitude(url)) return origFetch.apply(this, arguments);
+      if (!isTapped(url)) return origFetch.apply(this, arguments);
       var method = (init && init.method) || (input && input.method) || 'GET';
       var rec = record(method, url, init && init.body, 'fetch');
       return origFetch.apply(this, arguments).then(function (res) {
@@ -90,7 +99,7 @@
   var X = window.XMLHttpRequest && window.XMLHttpRequest.prototype;
   if (X) {
     var origOpen = X.open, origSend = X.send;
-    X.open = function (method, url) { this.__lab = isAmplitude(url) ? { method: method, url: url } : null; return origOpen.apply(this, arguments); };
+    X.open = function (method, url) { this.__lab = isTapped(url) ? { method: method, url: url } : null; return origOpen.apply(this, arguments); };
     X.send = function (body) {
       if (this.__lab) {
         var rec = record(this.__lab.method, this.__lab.url, body, 'xhr'), xhr = this;
@@ -108,7 +117,7 @@
     var origBeacon = navigator.sendBeacon.bind(navigator);
     navigator.sendBeacon = function (url, data) {
       var queued = origBeacon(url, data);
-      if (isAmplitude(url)) record('POST', url, data, 'beacon').done(queued ? 202 : 0, queued ? '(beacon queued, no response available)' : '', queued ? null : 'beacon rejected');
+      if (isTapped(url)) record('POST', url, data, 'beacon').done(queued ? 202 : 0, queued ? '(beacon queued, no response available)' : '', queued ? null : 'beacon rejected');
       return queued;
     };
   }

@@ -103,14 +103,15 @@ window.LAB_REGISTRY = [
     slug: 'statsig',
     platform: 'statsig',
     title: 'Statsig implementation',
-    method: 'Statsig only, no Amplitude. The page is ready; the Statsig SDK and project are not connected yet.',
+    method: 'Statsig only, no Amplitude. The Statsig JavaScript SDK from the CDN, started by hand in <head>, with event logging, feature gates, experiments, Session Replay and Auto Capture.',
     bullets: [
       'Statsig only, no Amplitude',
-      'The page is ready; the SDK and project are connected next'
+      'JavaScript SDK from the CDN, started with `initializeAsync()`',
+      'Events, feature gates, experiments, Session Replay and Auto Capture'
     ],
-    products: [],
-    build: 'tbd',
-    apiKey: null,
-    status: 'draft'
+    products: ['Event logging', 'Feature Gates', 'Experiments', 'Session Replay', 'Auto Capture'],
+    build: 'none',
+    apiKey: 'client-hAuhTPpwa5RmM1eoszKAwT8Hk68JoKqYOGtM8HiEBTT',
+    status: 'live'
   }
 ];
