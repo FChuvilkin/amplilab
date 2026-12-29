@@ -39,6 +39,9 @@
     .p-web-experiment { --i: url(shared/brand/products/web-experiment.svg); --c: #00A3A3; }
     .p-feature-experiment { --i: url(shared/brand/products/feature-experiment.svg); --c: #F28C28; }
     .p-guides-surveys { --i: url(shared/brand/products/guides-surveys.svg); --c: #E0457B; }
+    /* Statsig setups show only the Statsig icon (its own colours), never the Amplitude product tiles. */
+    .card-platform { display: flex; margin: 0 0 16px; }
+    .card-platform img { width: 44px; height: 44px; object-fit: contain; }
     .card-meta { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 20px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; }
     .card-meta dt { color: var(--ink-soft); font-weight: 500; }
     .card-meta dd { margin: 0; font-family: var(--font-mono); color: var(--ink); word-break: break-all; }
@@ -90,17 +93,23 @@
         return '<li class="p-' + p.key + (on && live ? '' : ' off') + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"></li>';
       }).join('') + '</ul>';
     }
+    // One entry per platform that isn't Amplitude: its card shows this icon instead of the product tiles.
+    var PLATFORM_ICONS = { statsig: { name: 'Statsig', src: 'shared/brand/statsig.svg' } };
+    function platformIcon(p) { return '<div class="card-platform"><img src="' + p.src + '" alt="' + p.name + '" title="' + p.name + '" width="44" height="44"></div>'; }
+    var STATUS_ORDER = { live: 0, draft: 1, planned: 2 };
+    var STATUS_LABEL = { draft: 'not connected yet' };
     // Escapes text and turns `backticks` into <code>.
     function inlineCode(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>'); }
     function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-    document.getElementById('cards').innerHTML = window.LAB_REGISTRY.slice().sort(function (a, b) { return (b.status === 'live') - (a.status === 'live'); }).map(function (v) {
+    document.getElementById('cards').innerHTML = window.LAB_REGISTRY.slice().sort(function (a, b) { return STATUS_ORDER[a.status] - STATUS_ORDER[b.status]; }).map(function (v) {
       var live = v.status === 'live';
+      var icon = PLATFORM_ICONS[v.platform];
       return '<article class="card ' + esc(v.status) + '" id="card-' + esc(v.slug) + '">' +
-        '<div class="card-status">' + esc(v.status) + '</div>' +
+        '<div class="card-status">' + esc(STATUS_LABEL[v.status] || v.status) + '</div>' +
         '<h2>' + esc(v.title) + '</h2>' +
-        productTiles(v.products, live) +
+        (icon ? platformIcon(icon) : productTiles(v.products, live)) +
         '<ul class="card-bullets">' + (v.bullets || [v.method]).map(function (b) { return '<li>' + inlineCode(b) + '</li>'; }).join('') + '</ul>' +
-        (!live ? '<span class="btn btn-secondary" aria-disabled="true">Not built yet</span>'
+        (v.status === 'planned' ? '<span class="btn btn-secondary" aria-disabled="true">Not built yet</span>'
           : v.pages ? '<div class="card-links">' + v.pages.map(function (p, i) {
               return '<a class="btn btn-primary" id="open-' + esc(v.slug) + '-page-' + (i + 1) + '" href="' + esc(v.slug) + '/' + esc(p.href) + '">' + esc(p.label) + '</a>';
             }).join('') + '</div>'

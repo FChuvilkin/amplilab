@@ -1,6 +1,6 @@
 # HANDOVER — AmpliLab
 
-Last updated: 2026-12-12. Written by the agent that built the first pieces inside the FT demo-site repo (`FChuvilkin/fedor-test`) and moved them here.
+Last updated: 2026-12-29. Written by the agent that built the first pieces inside the FT demo-site repo (`FChuvilkin/fedor-test`) and moved them here.
 
 ## Goal
 An "implementation lab": identical pages, each wired to Amplitude differently, each streaming into its own Amplitude project, published on GitHub Pages so external people can open them. Pages are for debugging: they show exactly how Amplitude is implemented on them, plus live SDK state and a log.
@@ -105,6 +105,12 @@ An "implementation lab": identical pages, each wired to Amplitude differently, e
 - Card buttons: all red buttons span the card width; the two-projects card has "Open page 1" / "Open page 2" (no arrow), stacked, bottom-aligned with the other cards' buttons.
 - Cards (2026-12-12): live/planned label at the top (kept); the description is 2 to 3 short bullets from the registry's `bullets` (backticks render as code chips; falls back to `method`). Planned cards show all tiles grey. Every card button (red and "Not built yet") spans the card width. The variant pages still show `method` as their Description.
 - Style rule from Fedor: no "·" separators anywhere; use " | " or a space.
+
+## Statsig setup (page built 2026-12-29)
+- `statsig/`, "Statsig implementation": page only. No SDK, no key, nothing sent. `status: 'draft'` in the registry, `connected: false` in the adapter; the page says so and its actions are disabled.
+- `info.platform: 'statsig'` picks the Statsig copy, ID names and action cards in `shared/lab.js`; the Engagement SDK and group cards are Amplitude-only and not rendered.
+- Icon `shared/brand/statsig.svg` = Statsig's own site icon, unchanged, from https://www.statsig.com/images/favicons/favicon.svg.
+- Next: Fedor connects the Statsig MCP, then add the SDK, implement the adapter, and extend `shared/lab-early.js` (it records only `*.amplitude.com`) and `explain()` to Statsig's hosts. The method names in the action copy come from the [JS SDK docs](https://docs.statsig.com/client/javascript-sdk); check them again when wiring.
 
 ## Next steps, in order
 1. **Finish verifying the publish** in the Amplitude UI: check that a replay plays; create a Web Experiment targeting `https://fchuvilkin.github.io/amplilab/unified-sdk/` (e.g. edit `#btn-track-event` text) and confirm `$exposure` arrives in the Wire log.

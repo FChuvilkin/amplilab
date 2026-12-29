@@ -36,6 +36,9 @@
 //                the bottom, sorted by `order` (expected sequence). lab.js adds its own steps: SDK initialised
 //                (order 50), first upload accepted (order 90), failed requests. Steps without order sort after.
 //   }
+// Optional info fields for setups that aren't Amplitude:
+//     info.platform:  'amplitude' (default) | 'statsig'. Picks the copy and the action cards (see PLATFORMS below).
+//     info.connected: false = page only, no SDK or key yet: shows a notice, disables the actions, calls no adapter method.
 // status() runs once the SDK is ready and again after 4 s. An adapter whose rows change later (e.g. ones built
 // from the Wire log) can dispatch a 'lab:status' event on document to have status() run again.
 (function () {
@@ -45,6 +48,31 @@
   var early = window.LabEarly || { entries: function () { return []; } };
   var info = (A && A.info) || {};
   var SDK = info.sdk || { name: 'SDK' };
+  // Copy that differs per platform. Element ids, buttons and event names stay the same.
+  var PLATFORMS = {
+    amplitude: {
+      name: 'Amplitude', ids: { device: 'device_id', session: 'session_id', user: 'user_id' },
+      wire: 'requests to *.amplitude.com, decoded, with what each one does',
+      track: 'Sends <code>Lab Simple Event</code>.',
+      identify: 'Sets user properties. Type <code>key=value</code> pairs (comma separated) or plain text, which is sent as <code>lab_input</code>.',
+      login: 'Sets the user ID with <code>setUserId()</code> (5 or more characters), then sends <code>Signed In</code>.',
+      logout: 'Sends <code>Signed Out</code>, then calls <code>reset()</code>: no user ID and a new device ID.',
+      amplitudeOnlyActions: true // Engagement SDK and groups cards
+    },
+    statsig: {
+      name: 'Statsig', ids: { device: 'stableID', session: 'sessionID', user: 'userID' },
+      icon: '../shared/brand/statsig.svg',
+      wire: 'requests to Statsig, decoded, with what each one does',
+      track: 'Sends <code>Lab Simple Event</code> with <code>logEvent()</code>.',
+      identify: 'Sets user properties with <code>updateUserAsync()</code>. Type <code>key=value</code> pairs (comma separated) or plain text, which is sent as <code>lab_input</code>.',
+      login: 'Sets the <code>userID</code> with <code>updateUserAsync()</code> (5 or more characters), then sends <code>Signed In</code>.',
+      logout: 'Sends <code>Signed Out</code>, then calls <code>updateUserAsync()</code> without a <code>userID</code>.',
+      amplitudeOnlyActions: false
+    }
+  };
+  var P = PLATFORMS[info.platform] || PLATFORMS.amplitude;
+  var OFF = info.connected === false;
+  var offAttr = OFF ? ' disabled title="' + P.name + ' isn\'t connected yet"' : '';
   var PAGE = document.body.getAttribute('data-lab-page') || 'home';
   var registry = window.LAB_REGISTRY || [];
   var REPO = window.LAB_REPO || '';
@@ -102,7 +130,7 @@
   }
 
   // ---------- render ----------
-  var others = registry.filter(function (v) { return v.status === 'live'; });
+  var others = registry.filter(function (v) { return v.status !== 'planned'; });
   var switcher = '<select id="variant-switcher" aria-label="Switch variant">' + others.map(function (v) {
     return '<option value="' + esc(v.slug) + '"' + (v.slug === info.slug ? ' selected' : '') + '>' + esc(v.title) + '</option>';
   }).join('') + '</select>';
@@ -134,11 +162,12 @@
   var meta =
     '<section class="meta" id="meta">' +
       '<dl>' +
-        metaRow('Implementation', '<span class="meta-title" id="variant-title">' + esc(info.title || 'No adapter loaded') + '</span>') +
+        metaRow('Implementation', (P.icon ? '<img class="meta-icon" src="' + P.icon + '" alt="' + P.name + '" width="32" height="32">' : '') + '<span class="meta-title" id="variant-title">' + esc(info.title || 'No adapter loaded') + '</span>') +
         (entry && entry.method ? metaRow('Description', '<p class="meta-desc" id="variant-description">' + esc(entry.method) + '</p>') : '') +
-        metaRow('Products implemented', '<span id="variant-products">' + ((info.products || []).map(productBadge).join('') || '–') + '</span>') +
+        metaRow('Products implemented', '<span id="variant-products">' + ((info.products || []).map(productBadge).join('') || (OFF ? 'None yet' : '–')) + '</span>') +
         (versions ? metaRow('Versions', '<span class="versions" id="variant-versions">' + versions + '</span>') : '') +
       '</dl>' +
+      (OFF ? '<p class="notice" id="not-connected"><b>' + P.name + ' isn\'t connected yet.</b> This page loads no SDK, has no key and sends nothing. The actions below are switched off until it is connected.</p>' : '') +
     '</section>';
 
   function sectionHead(num, title, extra) {
@@ -164,29 +193,30 @@
       sectionHead('01', 'Actions') +
       '<div class="actions-grid" id="actions-grid">' +
         '<div class="action" id="action-track">' +
-          '<div class="action-text"><h3>Track event</h3><p>Sends <code>Lab Simple Event</code>.</p></div>' +
-          '<div class="action-controls"><button class="btn btn-primary" id="btn-track-event">Track event</button></div>' +
+          '<div class="action-text"><h3>Track event</h3><p>' + P.track + '</p></div>' +
+          '<div class="action-controls"><button class="btn btn-primary" id="btn-track-event"' + offAttr + '>Track event</button></div>' +
         '</div>' +
         '<div class="action" id="action-identify">' +
-          '<div class="action-text"><h3>Identify call</h3><p>Sets user properties. Type <code>key=value</code> pairs (comma separated) or plain text, which is sent as <code>lab_input</code>.</p></div>' +
+          '<div class="action-text"><h3>Identify call</h3><p>' + P.identify + '</p></div>' +
           '<form class="action-controls" id="identify-form" autocomplete="off">' +
             '<label class="visually-hidden" for="identify-input">Identify input</label>' +
             '<input id="identify-input" name="identify" placeholder="e.g. plan=growth, role=pm">' +
-            '<button class="btn btn-primary" id="btn-identify" type="submit">Identify call</button>' +
+            '<button class="btn btn-primary" id="btn-identify" type="submit"' + offAttr + '>Identify call</button>' +
           '</form>' +
         '</div>' +
         '<div class="action" id="action-login">' +
-          '<div class="action-text"><h3>Log in</h3><p>Sets the user ID with <code>setUserId()</code> (5 or more characters), then sends <code>Signed In</code>.</p></div>' +
+          '<div class="action-text"><h3>Log in</h3><p>' + P.login + '</p></div>' +
           '<form class="action-controls" id="login-form" autocomplete="off">' +
             '<label class="visually-hidden" for="login-input">User ID</label>' +
             '<input id="login-input" name="userId" placeholder="e.g. lab-user-001" minlength="5" required>' +
-            '<button class="btn btn-primary" id="btn-login" type="submit">Log in</button>' +
+            '<button class="btn btn-primary" id="btn-login" type="submit"' + offAttr + '>Log in</button>' +
           '</form>' +
         '</div>' +
         '<div class="action" id="action-logout">' +
-          '<div class="action-text"><h3>Log out</h3><p>Sends <code>Signed Out</code>, then calls <code>reset()</code>: no user ID and a new device ID.</p></div>' +
-          '<div class="action-controls"><button class="btn btn-primary" id="btn-logout">Log out</button></div>' +
+          '<div class="action-text"><h3>Log out</h3><p>' + P.logout + '</p></div>' +
+          '<div class="action-controls"><button class="btn btn-primary" id="btn-logout"' + offAttr + '>Log out</button></div>' +
         '</div>' +
+        (P.amplitudeOnlyActions ? // the rest are Amplitude features
         // Gives Guides & Surveys a user property straight into the engagement runtime (session only, no event),
         // e.g. for a survey's Pre-fill key. The Identify call card above is the analytics-SDK way.
         '<div class="action" id="action-prop-engagement">' +
@@ -219,7 +249,7 @@
             '<button class="btn btn-primary" id="btn-group-identify" type="submit"' + (A && A.groupIdentify ? '' : ' disabled title="Not wired in this variant"') + '>Set group property</button>' +
           '</form>' +
           '<p class="action-result small muted" id="group-prop-result"></p>' +
-        '</div>' +
+        '</div>' : '') +
       '</div>' +
     '</section>';
 
@@ -242,7 +272,7 @@
         '<button class="btn btn-small btn-secondary" id="log-clear">Clear view</button>' +
         '<button class="btn btn-small btn-secondary" id="log-export">Export JSON</button>') +
       '<div class="log-cols">' +
-        '<div><h3>Wire <span class="small muted">requests to *.amplitude.com, decoded, with what each one does</span></h3><div id="log-wire" class="log"></div>' +
+        '<div><h3>Wire <span class="small muted">' + P.wire + '</span></h3><div id="log-wire" class="log"></div>' +
         '</div>' +
       '</div>' +
     '</section>';
@@ -338,7 +368,7 @@
   wireHead.className = 'wl-head';
   var wireEmpty = document.createElement('div');
   wireEmpty.className = 'wl-empty';
-  wireEmpty.textContent = 'No requests yet.';
+  wireEmpty.textContent = OFF ? 'No requests: ' + P.name + ' isn\'t connected yet.' : 'No requests yet.';
 
   function renderWire() {
     var list = early.entries().filter(function (e) { return e.status !== null && e.t >= hiddenBefore && (showWorkers() || !/\(worker\)/.test(e.transport)); });
@@ -399,9 +429,9 @@
     // ----- left: state, grouped -----
     var rows = [
       { group: 'sdk', label: 'Loaded from', value: SDK.source || '–' },
-      { group: 'sdk', label: 'device_id', value: ids.deviceId || '–', id: 'd-device' },
-      { group: 'sdk', label: 'session_id', value: ids.sessionId || '–', id: 'd-session' },
-      { group: 'sdk', label: 'user_id', value: ids.userId || '(none)', id: 'd-user' }
+      { group: 'sdk', label: P.ids.device, value: ids.deviceId || '–', id: 'd-device' },
+      { group: 'sdk', label: P.ids.session, value: ids.sessionId || '–', id: 'd-session' },
+      { group: 'sdk', label: P.ids.user, value: ids.userId || '(none)', id: 'd-user' }
     ];
     rows.splice.apply(rows, [1, 0].concat(statusRows.filter(function (r) { return r.group === 'sdk' && r.top; })));
     rows = rows.concat(statusRows.filter(function (r) { return !(r.group === 'sdk' && r.top); })).filter(function (r) { return !r.checkOnly; });
@@ -428,10 +458,10 @@
     var firstOk = ups.filter(function (e) { return e.ok; })[0];
     var steps = [];
     if (!A) steps.push({ label: 'Lab adapter (window.LabAdapter) missing', at: null, state: 'failed' });
-    steps.push({ order: 50, label: SDK.name + ' initialised (device_id and session_id set)', at: readyError ? null : readyAt, state: readyError ? 'failed' : readyAt !== null ? 'done' : 'pending', note: readyError ? 'init failed: ' + readyError : null });
+    steps.push({ order: 50, label: SDK.name + ' initialised (' + P.ids.device + ' and ' + P.ids.session + ' set)', at: readyError ? null : readyAt, state: readyError ? 'failed' : readyAt !== null ? 'done' : 'pending', note: readyError ? 'init failed: ' + readyError : null });
     steps.push(firstOk
-      ? { order: 90, label: 'First event upload accepted by Amplitude', at: sinceNav(firstOk.tDone || firstOk.t), state: 'done', note: eventsOf(firstOk).map(function (ev) { return ev.event_type; }).join(', ') }
-      : { order: 90, label: 'First event upload accepted by Amplitude', at: null, state: 'pending' });
+      ? { order: 90, label: 'First event upload accepted by ' + P.name, at: sinceNav(firstOk.tDone || firstOk.t), state: 'done', note: eventsOf(firstOk).map(function (ev) { return ev.event_type; }).join(', ') }
+      : { order: 90, label: 'First event upload accepted by ' + P.name, at: null, state: 'pending' });
     all.filter(function (e) { return e.status === 0 || e.status >= 400; }).forEach(function (e) {
       steps.push({ label: 'Request failed (' + (e.status || 'network error') + ')', at: sinceNav(e.tDone || e.t), state: 'failed', note: e.method + ' ' + pathOf(e.url) });
     });
@@ -452,12 +482,12 @@
         '<span class="tl-time">' + esc(when) + '</span>' +
         '<span class="tl-text">' + markup(s.label) + (s.note ? '<span class="tl-note">' + markup(s.note) + '</span>' : '') + '</span></li>';
     }).join('') +
-      '<li class="tl-foot">' + ups.filter(function (e) { return e.ok; }).length + '/' + ups.length + ' event uploads accepted | ' + (nFailed ? nFailed + ' failed request(s) to Amplitude' : 'no failed requests to Amplitude') + ' | times are ms after navigation start</li>';
+      '<li class="tl-foot">' + ups.filter(function (e) { return e.ok; }).length + '/' + ups.length + ' event uploads accepted | ' + (nFailed ? nFailed + ' failed request(s) to ' + P.name : 'no failed requests to ' + P.name) + ' | times are ms after navigation start</li>';
   }
 
 
   function refreshStatus() {
-    if (!A || !A.status) return;
+    if (!A || OFF || !A.status) return;
     when(A.status()).then(function (rows) { statusRows = rows || []; renderState(); }, function (err) { statusRows = [{ label: 'status()', value: String(err), ok: false }]; renderState(); });
   }
 
@@ -472,7 +502,7 @@
 
   // ---------- actions ----------
   function call(action, name, detail, fn) {
-    if (!A) return Promise.resolve();
+    if (!A || OFF) return Promise.resolve();
     try {
       return when(fn()).catch(function () {});
     } catch (err) { return Promise.resolve(); }
@@ -526,7 +556,7 @@
       .then(function () { renderState(); refreshStatus(); });
   });
 
-  $('prop-engagement-form').addEventListener('submit', function (e) {
+  if (P.amplitudeOnlyActions) $('prop-engagement-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var text = ($('prop-engagement-input').value || '').trim();
     if (!text) { $('prop-engagement-input').focus(); return; }
@@ -544,7 +574,7 @@
     if (!name) { $('group-name-input').focus(); return null; }
     return { type: type, name: name };
   }
-  $('group-form').addEventListener('submit', function (e) {
+  if (P.amplitudeOnlyActions) $('group-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var g = groupOf(); if (!g || !A || !A.setGroup) return;
     var out = $('group-result');
@@ -553,7 +583,7 @@
       renderState(); refreshStatus();
     }, function (err) { out.textContent = 'Failed: ' + (err && err.message || err); });
   });
-  $('group-prop-form').addEventListener('submit', function (e) {
+  if (P.amplitudeOnlyActions) $('group-prop-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var text = ($('group-prop-input').value || '').trim();
     if (!text) { $('group-prop-input').focus(); return; }
@@ -648,7 +678,7 @@
 
   // ---------- boot ----------
   refreshAll();
-  if (A) {
+  if (A && !OFF) {
     track('Lab Page Viewed', { page: PAGE });
     when(A.ready).then(function () {
       readyAt = Math.round(performance.now());
